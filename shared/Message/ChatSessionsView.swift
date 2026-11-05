@@ -632,13 +632,12 @@ struct ChatSessionScreen: View {
     @ViewBuilder private var conversationSurface: some View {
         #if os(iOS)
         GeometryReader { safeArea in
-            // Keep the ScrollView inside its real viewport. Expanding its safe
-            // area changes bottom alignment even when the composer is separate.
+            let topChromeHeight = filePaneInline ? 0 : max(safeArea.frame(in: .global).minY, 0)
             VStack(spacing: 0) {
                 transcriptContent(topInset: 0, width: safeArea.size.width)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("chat_transcript_region")
-                    .overlay(alignment: .top) { ConversationHeaderFade(height: max(safeArea.frame(in: .global).minY, 0)) }
+                    .conversationHeaderScrollChrome(height: topChromeHeight)
                 VStack(spacing: 0) {
                     if SubagentPill(agents: childAgents).isVisible {
                         ComposerPillRow(agents: childAgents, onSubagents: { showingSubagents = true })
@@ -788,6 +787,12 @@ struct ChatSessionScreen: View {
                 withAnimation(.easeOut(duration: 0.18)) { showingFullTitle.toggle() }
             }
         }
+    }
+    private var filePaneInline: Bool {
+        let size = paneNavigation.windowSize
+        let presentation = FilePaneLayout.presentation(width: size.width, height: size.height,
+            isPad: UIDevice.current.userInterfaceIdiom == .pad, portraitDocked: filePane.portraitDocked)
+        return FilePaneLayout.isInline(isOpen: filePane.isOpen, presentation: presentation, fullWidth: filePane.fullWidth)
     }
     private func revealFileSource(_ id: String) {
         followsReply = false; filePane.fullWidth = false
@@ -1281,9 +1286,19 @@ private struct ChatSettingsSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { dismiss() }.disabled(busy).accessibilityIdentifier("chat_settings_cancel")
+                    #if os(iOS)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                            .labelStyle(.iconOnly)
+                            .disabled(busy).accessibilityIdentifier("chat_settings_cancel")
                     }
+                    #else
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                            .labelStyle(.iconOnly)
+                            .disabled(busy).accessibilityIdentifier("chat_settings_cancel")
+                    }
+                    #endif
                 }
                 .navigationDestination(for: ChatSettingsPage.self) { page in
                     if page == .host {

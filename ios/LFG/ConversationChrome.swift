@@ -211,6 +211,24 @@ struct ConversationHeaderFade: View {
     }
 }
 
+extension View {
+    /// The fade needs transcript content beneath the navigation bar. Keep its
+    /// viewport treatment shared as well as its title and toolbar controls.
+    @ViewBuilder
+    func conversationHeaderScrollChrome(height: CGFloat) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .ignoresSafeArea(.container, edges: .top)
+                .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+                .overlay(alignment: .top) { ConversationHeaderFade(height: height) }
+        } else {
+            self
+                .ignoresSafeArea(.container, edges: .top)
+                .overlay(alignment: .top) { ConversationHeaderFade(height: height) }
+        }
+    }
+}
+
 struct ConversationComposerFade: View {
     let bottomSafeAreaInset: CGFloat
     var body: some View {

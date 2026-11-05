@@ -506,17 +506,14 @@ struct SessionDetailView: View {
                 ZStack(alignment: .bottom) {
                     transcript
                         .offset(y: historyKeyboardViewportOffset)
-                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .ignoresSafeArea(.keyboard, edges: .bottom)
                         // The 180-degree transcript transform confuses SwiftUI's
                         // automatic edge detector, expanding its blur through the
                         // viewport instead of confining it to a bar boundary
                         // (re-checked on iOS 26.3). Reuse the lists' local fade
                         // without enabling that automatic effect.
-                        .scrollEdgeEffectHidden(true, for: [.top, .bottom])
-                        .overlay(alignment: .top) {
-                            ConversationHeaderFade(height: topChromeHeight)
-                        }
+                        .conversationHeaderScrollChrome(height: topChromeHeight)
 
                     // An open strip menu closes on a tap anywhere outside it.
                     if openStripMenuID != nil {
@@ -550,10 +547,7 @@ struct SessionDetailView: View {
             GeometryReader { safeAreaProxy in
                 let topChromeHeight = filePaneInline ? 0 : max(safeAreaProxy.frame(in: .global).minY, 0)
                 transcript
-                    .ignoresSafeArea(.container, edges: .top)
-                    .overlay(alignment: .top) {
-                        ConversationHeaderFade(height: topChromeHeight)
-                    }
+                    .conversationHeaderScrollChrome(height: topChromeHeight)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         bottomChrome
                             .background { bottomChromeFade }
