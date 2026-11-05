@@ -360,7 +360,7 @@ public struct TaskTimeFormat: Sendable {
     }
     private func date(_ ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
-    /// ("9:00", "AM") today, ("9:00", "AM Fri") within a week, ("9:00", "AM Oct 27") later.
+    /// ("9:00", "AM") today, ("9:00", "AM Fri") within a week, ("9:00", "AM 10-27") later.
     public func clock(_ ms: Double) -> (String, String) {
         let d = date(ms)
         // "jmm" follows the user's 12/24-hour setting; split off AM/PM so it can sit under the time.
@@ -377,7 +377,7 @@ public struct TaskTimeFormat: Sendable {
         let day: String
         if days == 0 { day = "" }
         else if (1...6).contains(days) { day = formatter("EEE").string(from: d) }
-        else { day = formatter("MMMd").string(from: d) }
+        else { day = "\(calendar.component(.month, from: d))-\(calendar.component(.day, from: d))" }
         return (clockText, [period, day].filter { !$0.isEmpty }.joined(separator: " "))
     }
 

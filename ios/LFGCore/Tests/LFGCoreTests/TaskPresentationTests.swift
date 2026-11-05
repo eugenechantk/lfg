@@ -188,8 +188,8 @@ import Testing
         let f = TaskTimeFormat(now: Self.now, timeZone: Self.hk, locale: Self.en)
         #expect(f.clock(Self.ms("2026-10-15T01:00:00Z")).1 == "AM")            // today
         #expect(f.clock(Self.ms("2026-10-16T01:00:00Z")).1 == "AM Fri")        // tomorrow
-        #expect(f.clock(Self.ms("2026-10-09T06:24:00Z")).1 == "PM Oct 9")      // last Friday
-        #expect(f.clock(Self.ms("2026-10-27T01:00:00Z")).1 == "AM Oct 27")     // beyond a week
+        #expect(f.clock(Self.ms("2026-10-09T06:24:00Z")).1 == "PM 10-9")       // last Friday
+        #expect(f.clock(Self.ms("2026-10-27T01:00:00Z")).1 == "AM 10-27")      // beyond a week
     }
 
     @Test func olderDecodesStillWork() throws {
