@@ -11,7 +11,7 @@ Chats must show unresolved sends in the same muted strip above the composer as S
 
 ## Scope
 
-Client presentation and outbox projection only. Preserve host transport, receipts, identity and FIFO behavior. No commit or deployment requested.
+Client presentation and outbox projection only. Preserve host transport, receipts, identity and FIFO behavior. Release: `.codex/releases/202611051217.md`.
 
 Chat menus expose a safe retry attempt. They do not offer to interrupt the running turn or remove a potentially accepted message.
 
@@ -24,4 +24,4 @@ Chat menus expose a safe retry attempt. They do not offer to interrupt the runni
 - Source receipt: `chat-queued-strips/source-hashes.json`.
 - Independent iPhone and iPad audit: PASS, `.codex/evidence/chat-queued-strips/evidence.md`. Offline, relaunch, reconnect, busy, failed and retry flows pass. Chat and Session rows match at 32 pt high; reconnect creates exactly one bubble.
 
-No commit, deployment or TestFlight release was performed. All native verification used temporary fixture hosts. The saved FlowDeck configuration remained unchanged.
+All native verification used temporary fixture hosts. The saved FlowDeck configuration remained unchanged.

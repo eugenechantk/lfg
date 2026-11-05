@@ -10,14 +10,14 @@ The chat header already shows Working. Remove the extra Thinking spinner from th
 
 ## Scope and decisions
 
-Remove only the redundant generic progress row in the shared chat screen. Keep actual thinking content and intermediate tool calls. This static deletion needs a build and native proof, not a new test duplicating the view implementation. No commit or release requested.
+Remove only the redundant generic progress row in the shared chat screen. Keep actual thinking content and intermediate tool calls. This static deletion needs a build and native proof, not a new test duplicating the view implementation.
 
 ## Verification evidence
 
 - iOS FlowDeck build passes: `chat-working-status/ios-build.jsonl`.
 - Six backend capability tests pass, with 63 assertions: `chat-working-status/backend-capability-tests.txt`. They cover native tool configuration, durable provider identity, prompt/memory refresh, profile tools and scoped scheduling adapters.
 - Independent iPhone audit PASS: `.codex/evidence/chat-working-status/evidence.md`, with the full Working, busy follow-up, and completion recording. This changes no adaptive chrome, so the focused check used one iPhone.
-- Shared source hash recorded in `chat-working-status/source-hashes.json`. The previous queue-strip changes remain in the worktree. No commit, deployment or TestFlight release performed.
+- Shared source hash recorded in `chat-working-status/source-hashes.json`. The previous queue-strip changes remain in the worktree. Release: `.codex/releases/202611051217.md`.
 
 ## Current assistant capabilities
 

@@ -28,4 +28,4 @@ This is product UI work using the existing iOS workflow. The change has no new d
 
 ## Scope
 
-Preserve earlier uncommitted queue-strip and spinner changes. No commit or release requested.
+Includes the earlier queue-strip and spinner fixes. Release: `.codex/releases/202611051217.md`.
