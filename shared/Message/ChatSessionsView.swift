@@ -1048,10 +1048,6 @@ struct ChatSessionScreen: View {
                             }
                         }
                         #endif
-                        if record?.isWorking == true && messages.last?.role != "assistant" {
-                            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Thinking…").font(.callout).foregroundStyle(.secondary) }
-                                .accessibilityIdentifier("chat_thinking")
-                        }
                         Color.clear.frame(height: 1).id("chat_end")
                     }
                     .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
