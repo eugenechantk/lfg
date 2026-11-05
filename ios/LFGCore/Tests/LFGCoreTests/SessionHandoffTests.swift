@@ -45,6 +45,26 @@ import Testing
         #expect(SessionHandoff.crossProviderSwitchStatus(from: .codex, to: .codex) == nil)
     }
 
+    @Test func restrictedConversationKeepsHostCatalogAndSavedModelWithoutProviderHandoff() {
+        let catalog = ModelCatalogResponse(agents: [
+            "claude": AgentModelCatalog(defaultModel: "sonnet", models: ["sonnet", "host-special"]),
+            "codex": AgentModelCatalog(defaultModel: "gpt-host", models: ["gpt-host"]),
+        ])
+        let sections = SessionHandoff.modelSections(current: .claude, catalog: catalog,
+            allowedAgents: [.claude], preservingModel: "saved-custom")
+        #expect(sections.map(\.agent) == [.claude])
+        #expect(sections.first?.title == "Switch in place")
+        #expect(sections.first?.models == ["", "sonnet", "host-special", "saved-custom"])
+    }
+
+    @Test func preservingKnownOrDefaultModelDoesNotDuplicateMenuOptions() {
+        for model in ["", "sonnet"] {
+            let sections = SessionHandoff.modelSections(current: .claude,
+                allowedAgents: [.claude], preservingModel: model)
+            #expect(sections.first?.models == [""] + AgentKind.claude.pickerModels)
+        }
+    }
+
     @Test func closedSessionUsesHostWithFreshestKnownCopy() {
         let a = Host(url: "http://a.test")
         let b = Host(url: "http://b.test")

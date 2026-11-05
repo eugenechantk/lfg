@@ -253,42 +253,20 @@ struct SessionSheet: View {
             closed: session.closed,
             catalog: store.modelCatalog(forSession: sid)
         )
-        let value = session.model.map(ModelChipLabel.model) ?? "Default"
-        return row(height: 44) {
-            fieldTitle(switching ? "Switching model…" : "Model")
-            Menu {
-                ForEach(sections, id: \.title) { section in
-                    Section(section.title) {
-                        ForEach(section.models, id: \.self) { name in
-                            Button {
-                                Task {
-                                    if let id = await store.switchModel(sid, to: AgentModelSelection(agent: section.agent, model: name)) {
-                                        store.requestSelection(id)
-                                    }
-                                }
-                            } label: {
-                                if session.agent == section.agent.rawValue && session.model == name {
-                                    Label(ModelChipLabel.model(name), systemImage: "checkmark")
-                                } else {
-                                    Text(ModelChipLabel.model(name))
-                                }
-                            }
-                            .disabled(switching || sid.hasPrefix("local-"))
-                            .accessibilityIdentifier("session_model_\(section.agent.rawValue)_\(name.isEmpty ? "default" : name)")
-                        }
-                    }
-                }
-            } label: {
-                dropdownValue {
-                    AgentMark(agent: session.agent)
-                    Text(value).lineLimit(1)
+        return ConversationModelRow(
+            sections: sections, agent: session.agent, model: session.model,
+            title: switching ? "Switching model…" : "Model",
+            disabled: switching || sid.hasPrefix("local-"),
+            identifier: "sessionSheetModel",
+            optionIdentifier: { agent, name in
+                "session_model_\(agent.rawValue)_\(name.isEmpty ? "default" : name)"
+            }
+        ) { selection in
+            Task {
+                if let id = await store.switchModel(sid, to: selection) {
+                    store.requestSelection(id)
                 }
             }
-            .menuOrder(.fixed)
-            .disabled(switching || sid.hasPrefix("local-"))
-            .accessibilityLabel("Model")
-            .accessibilityValue(value)
-            .accessibilityIdentifier("sessionSheetModel")
         }
     }
 
@@ -338,46 +316,10 @@ struct SessionSheet: View {
         }
     }
 
-    @ViewBuilder
     private func hostRow(_ host: SessionSheetModel.HostRow) -> some View {
-        switch host {
-        case .choose(let current):
-            HStack(spacing: 10) {
-                fieldTitle("Host")
-                Menu {
-                    Label(current, systemImage: "checkmark")
-                    ForEach(transferTargets, id: \.id) { t in
-                        Button(t.label) { requestMove(to: t) }
-                            .accessibilityIdentifier("sessionSheetHostOption-\(t.id)")
-                    }
-                } label: {
-                    dropdownValue {
-                        Text(checkingMove ? "Checking…" : current)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
-                .menuOrder(.fixed)
-                .disabled(checkingMove)
-                .accessibilityLabel("Host")
-                .accessibilityValue(current)
-                .accessibilityIdentifier("sessionSheetHost")
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-        case .info(let current):
-            HStack(spacing: 10) {
-                fieldTitle("Host")
-                Text(current)
-                    .font(.system(size: 17))
-                    .foregroundStyle(S2.secondaryInk)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .frame(minHeight: 44)
-        }
+        ConversationHostRow(host: host, targets: transferTargets, checking: checkingMove,
+            identifier: "sessionSheetHost", optionIdentifier: { "sessionSheetHostOption-\($0)" },
+            onSelect: requestMove)
     }
 
     private var forkRow: some View {
@@ -512,39 +454,22 @@ struct SessionSheet: View {
     // MARK: Pieces
 
     private func fieldTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 17))
-            .foregroundStyle(S2.white)
-            .fixedSize()
-            .frame(maxWidth: .infinity, alignment: .leading)
+        ConversationOptionTitle(title: title)
     }
 
-    /// Only the trailing control is the Menu label, so its native popup is
-    /// attached to the field's right edge rather than the center of the row.
     private func dropdownValue<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 6) {
-            content()
-            BoardGlyph(kind: .chevronDown, lineWidth: 3)
-                .foregroundStyle(Self.chevronInk)
-                .frame(width: 11, height: 11)
-        }
-        .font(.system(size: 17))
-        .foregroundStyle(S2.secondaryInk)
-        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-        .contentShape(Rectangle())
+        ConversationDropdownValue(content: content)
     }
 
     private func card(_ rows: [AnyView]) -> some View {
-        VStack(spacing: 0) {
+        ConversationOptionsCard {
             ForEach(rows.indices, id: \.self) { i in
                 rows[i]
                 if i < rows.count - 1 {
-                    // Board: `border-bottom: 0.5px solid #38383A`.
                     Rectangle().fill(S2.surfaceBorder).frame(height: 0.5)
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(S2.chip))
     }
 
     private func row<Content: View>(height: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
@@ -604,6 +529,131 @@ struct SessionSheet: View {
     static let segmentSelected = S2.color(dark: 0x636366, light: 0xFFFFFF)
     static let unreadDot = S2.color(dark: 0xBF5AF0, light: 0xAF52DE)
     static let stopInk = S2.color(dark: 0xF2F2F8, light: 0x1C1C1E)
+}
+
+/// Shared More controls. Callers retain their own save, handoff and transfer actions.
+struct ConversationModelRow: View {
+    let sections: [SessionHandoff.ModelSection]
+    let agent: String
+    let model: String?
+    var title = "Model"
+    var disabled = false
+    let identifier: String
+    let optionIdentifier: (AgentKind, String) -> String
+    let onSelect: (AgentModelSelection) -> Void
+
+    private var value: String { model.map(ModelChipLabel.model) ?? "Default" }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ConversationOptionTitle(title: title)
+            Menu {
+                ForEach(sections, id: \.title) { section in
+                    Section(section.title) {
+                        ForEach(section.models, id: \.self) { name in
+                            Button { onSelect(AgentModelSelection(agent: section.agent, model: name)) } label: {
+                                if agent == section.agent.rawValue && model == name {
+                                    Label(ModelChipLabel.model(name), systemImage: "checkmark")
+                                } else {
+                                    Text(ModelChipLabel.model(name))
+                                }
+                            }
+                            .disabled(disabled)
+                            .accessibilityIdentifier(optionIdentifier(section.agent, name))
+                        }
+                    }
+                }
+            } label: {
+                ConversationDropdownValue {
+                    AgentMark(agent: agent)
+                    Text(value).lineLimit(1)
+                }
+            }
+            .menuOrder(.fixed)
+            .disabled(disabled)
+            .accessibilityLabel("Model")
+            .accessibilityValue(value)
+            .accessibilityIdentifier(identifier)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+struct ConversationHostRow: View {
+    let host: SessionSheetModel.HostRow
+    var targets: [Host] = []
+    var checking = false
+    var identifier = ""
+    var optionIdentifier: (String) -> String = { $0 }
+    var onSelect: (Host) -> Void = { _ in }
+
+    var body: some View {
+        switch host {
+        case .choose(let current):
+            HStack(spacing: 10) {
+                ConversationOptionTitle(title: "Host")
+                Menu {
+                    Label(current, systemImage: "checkmark")
+                    ForEach(targets, id: \.id) { target in
+                        Button(target.label) { onSelect(target) }
+                            .accessibilityIdentifier(optionIdentifier(target.id))
+                    }
+                } label: {
+                    ConversationDropdownValue {
+                        Text(checking ? "Checking…" : current)
+                            .lineLimit(2).multilineTextAlignment(.trailing)
+                    }
+                }
+                .menuOrder(.fixed)
+                .disabled(checking)
+                .accessibilityLabel("Host")
+                .accessibilityValue(current)
+                .accessibilityIdentifier(identifier)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 44)
+        case .info(let current):
+            HStack(spacing: 10) {
+                ConversationOptionTitle(title: "Host")
+                Text(current).font(.system(size: 17)).foregroundStyle(S2.secondaryInk)
+                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 11).frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+struct ConversationOptionsCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(S2.chip))
+    }
+}
+
+private struct ConversationOptionTitle: View {
+    let title: String
+    var body: some View {
+        Text(title).font(.system(size: 17)).foregroundStyle(S2.white)
+            .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Anchor the native popup to the value at the row's trailing edge.
+private struct ConversationDropdownValue<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        HStack(spacing: 6) {
+            content
+            BoardGlyph(kind: .chevronDown, lineWidth: 3)
+                .foregroundStyle(SessionSheet.chevronInk).frame(width: 11, height: 11)
+        }
+        .font(.system(size: 17)).foregroundStyle(S2.secondaryInk)
+        .frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(Rectangle())
+    }
 }
 
 /// The provider's bundled logo beside the model name.

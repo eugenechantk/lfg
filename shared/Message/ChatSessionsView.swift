@@ -1168,6 +1168,9 @@ private struct ChatSettingsSheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmingDelete = false
+    #if os(iOS)
+    @State private var catalog = ModelCatalogResponse.fallback
+    #endif
     @Environment(\.dismiss) private var dismiss
     init(client: ChatSessionsClient, record: ChatSessionRecord, onSubagents: (() -> Void)? = nil,
          onFiles: (() -> Void)? = nil, isHidden: Bool = false, onHide: (() async throws -> Void)? = nil,
@@ -1206,6 +1209,17 @@ private struct ChatSettingsSheet: View {
                             }.buttonStyle(.plain).accessibilityIdentifier("chat_settings_files")
                         }
                     }
+                    #if os(iOS)
+                    ConversationOptionsCard {
+                        modelRow(selection: record.model ?? "", identifier: "chat_options_model") { choice in
+                            Task { await saveModel(choice) }
+                        }
+                        Rectangle().fill(S2.surfaceBorder).frame(height: 0.5)
+                        NavigationLink(value: ChatSettingsPage.host) {
+                            ConversationHostRow(host: .info(current: client.host.name))
+                        }.buttonStyle(.plain).accessibilityIdentifier("chat_options_host")
+                    }
+                    #else
                     VStack(spacing: 0) {
                         HStack(spacing: 12) {
                             Text(busy ? "Saving model…" : "Model")
@@ -1231,6 +1245,7 @@ private struct ChatSettingsSheet: View {
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("chat_options_host")
                     }.background(ChatColors.field, in: RoundedRectangle(cornerRadius: 14))
+                    #endif
                     VStack(alignment: .leading, spacing: 6) {
                         ChatSectionHeading(title: "Only this chat")
                         VStack(spacing: 0) {
@@ -1311,6 +1326,12 @@ private struct ChatSettingsSheet: View {
                     }
                 }
         }.tint(ChatColors.hex(0x409CFF)).modifier(ChatAppearance())
+            #if os(iOS)
+            .task(id: client.host) {
+                catalog = .fallback
+                if let discovered = try? await client.models(), !Task.isCancelled { catalog = discovered }
+            }
+            #endif
             .confirmationDialog("Delete \(record.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete chat", role: .destructive) { Task { await removeChat(permanently: true) } }
                     .accessibilityIdentifier("chat_delete_confirm")
@@ -1386,7 +1407,13 @@ private struct ChatSettingsSheet: View {
                     }
                 case .model:
                     ChatSectionHeading(title: "Claude Code")
+                    #if os(iOS)
+                    ConversationOptionsCard {
+                        modelRow(selection: model, identifier: "chat_settings_model") { model = $0 }
+                    }
+                    #else
                     ChatModelPicker(selection: $model, host: client.host).accessibilityIdentifier("chat_settings_model")
+                    #endif
                     Text("This model answers your next message.").font(.system(size: 13)).foregroundStyle(ChatColors.muted)
                 case .host:
                     EmptyView()
@@ -1403,6 +1430,18 @@ private struct ChatSettingsSheet: View {
                 }
             }
     }
+    #if os(iOS)
+    private func modelRow(selection: String, identifier: String, onSelect: @escaping (String) -> Void) -> some View {
+        ConversationModelRow(
+            sections: SessionHandoff.modelSections(current: .claude, catalog: catalog,
+                allowedAgents: [.claude], preservingModel: selection),
+            agent: AgentKind.claude.rawValue, model: selection,
+            title: busy ? "Saving model…" : "Model", disabled: busy || record.isWorking,
+            identifier: identifier,
+            optionIdentifier: { _, model in "chat_model_\(model.isEmpty ? "default" : model)" }
+        ) { onSelect($0.model) }
+    }
+    #endif
     private func saveModel(_ choice: String) async {
         guard !busy, !record.isWorking, choice != (record.model ?? "") else { return }
         busy = true; error = nil; defer { busy = false }
@@ -1453,6 +1492,7 @@ private struct ChatPrivateEditor: View {
         }
     }
 }
+#if os(macOS)
 private struct ChatModelPicker: View {
     @Binding var selection: String
     let host: ScheduledTaskHost?
@@ -1487,6 +1527,7 @@ private struct ChatModelPicker: View {
             }
     }
 }
+#endif
 
 private struct ChatAvatar: View {
     let name: String

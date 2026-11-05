@@ -7,20 +7,28 @@ public enum SessionHandoff {
         public let models: [String]
     }
 
+    /// Sessions expose provider handoff by default. Callers with a restricted
+    /// provider can reuse the menu while keeping a saved custom model visible.
     public static func modelSections(
         current: AgentKind,
         closed: Bool = false,
-        catalog: ModelCatalogResponse = .fallback
+        catalog: ModelCatalogResponse = .fallback,
+        allowedAgents: [AgentKind]? = nil,
+        preservingModel: String? = nil
     ) -> [ModelSection] {
         let other: AgentKind = current == .claude ? .codex : .claude
+        var currentModels = [""] + catalog.models(for: current)
+        if let preservingModel, !preservingModel.isEmpty, !currentModels.contains(preservingModel) {
+            currentModels.append(preservingModel)
+        }
         return [
             ModelSection(agent: current,
                          title: closed ? "Resume with model" : "Switch in place",
-                         models: [""] + catalog.models(for: current)),
+                         models: currentModels),
             ModelSection(agent: other,
                          title: "Switch to \(other == .claude ? "Claude Code" : "Codex")",
                          models: [""] + catalog.models(for: other)),
-        ]
+        ].filter { allowedAgents?.contains($0.agent) ?? true }
     }
 
     public enum ModelSwitchRoute: Equatable, Sendable { case inPlace, resume, handoff }
