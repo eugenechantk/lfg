@@ -766,10 +766,59 @@ struct PendingStripView: View {
     @Environment(SessionStore.self) private var store
 
     var body: some View {
+        QueuedMessageStrip(items: items.map { item in
+            QueuedMessageStripItem(id: item.id, text: item.displayText,
+                presentation: presentation(for: item), identifier: rowAccessibilityIdentifier(for: item))
+        }, openMenuID: openMenuID) { action, id in
+            if let item = items.first(where: { $0.id == id }) { perform(action, item) }
+        }
+    }
+
+    private func presentation(for item: SessionStore.PendingSend) -> QueuedStripRow {
+        let serverStatus = item.serverQueueID.flatMap { qid in
+            store.queues[sessionID]?.first { $0.id == qid }?.status
+        }
+        return QueuedStripRow(failed: item.failed, queuedOffline: item.queuedOffline,
+                              queuedForResume: item.queuedForResume,
+                              serverStatus: serverStatus, agent: agent)
+    }
+
+    private func perform(_ action: QueuedStripRow.Action, _ item: SessionStore.PendingSend) {
+        Task {
+            switch action {
+            case .sendNow, .trySendingNow: await store.sendQueuedNow(sessionID, item)
+            case .retry: await store.retryPending(sessionID, item)
+            case .edit:
+                if let editable = await store.editQueued(sessionID, item) { onEdit(editable) }
+            case .remove, .delete: await store.removeQueued(sessionID, item)
+            }
+        }
+    }
+
+    private func rowAccessibilityIdentifier(for item: SessionStore.PendingSend) -> String {
+        item.queuedForResume ? "pendingStripRowResuming" : "pendingStripRow"
+    }
+}
+
+struct QueuedMessageStripItem: Identifiable {
+    let id: String
+    let text: String
+    let presentation: QueuedStripRow
+    var actions: [QueuedStripRow.Action]? = nil
+    var identifier = "pendingStripRow"
+}
+
+/// Shared waiting-room presentation; each conversation owns its delivery actions.
+struct QueuedMessageStrip: View {
+    let items: [QueuedMessageStripItem]
+    var openMenuID: Binding<String?> = .constant(nil)
+    let onAction: (QueuedStripRow.Action, String) -> Void
+
+    var body: some View {
         if !items.isEmpty {
             VStack(spacing: 6) {
                 ForEach(items) { item in
-                    let row = presentation(for: item)
+                    let row = item.presentation
                     let isOpen = openMenuID.wrappedValue == item.id
                     Button {
                         withAnimation(.easeOut(duration: 0.15)) {
@@ -780,9 +829,9 @@ struct PendingStripView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(row.accessibilityLabel)
-                    .accessibilityValue(item.displayText)
+                    .accessibilityValue(item.text)
                     .accessibilityHint("Shows actions for this message")
-                    .accessibilityIdentifier(rowAccessibilityIdentifier(for: item))
+                    .accessibilityIdentifier(item.identifier)
                     // Each row owns its menu, drawn 8pt above the row and flush
                     // with its right edge (boards `s2-queued`, `s2-queued-failed`),
                     // so the message stays visible. The system menu centred over
@@ -802,23 +851,14 @@ struct PendingStripView: View {
         }
     }
 
-    private func presentation(for item: SessionStore.PendingSend) -> QueuedStripRow {
-        let serverStatus = item.serverQueueID.flatMap { qid in
-            store.queues[sessionID]?.first { $0.id == qid }?.status
-        }
-        return QueuedStripRow(failed: item.failed, queuedOffline: item.queuedOffline,
-                              queuedForResume: item.queuedForResume,
-                              serverStatus: serverStatus, agent: agent)
-    }
-
-    private func pendingRow(_ item: SessionStore.PendingSend, _ row: QueuedStripRow, highlighted: Bool) -> some View {
+    private func pendingRow(_ item: QueuedMessageStripItem, _ row: QueuedStripRow, highlighted: Bool) -> some View {
         HStack(spacing: 8) {
             switch row.icon {
             case .spinner: QueuedSpinner().frame(width: 13, height: 13)
             case .clock: QueuedClock().frame(width: 14, height: 14)
             case .failed: NotSentMark().frame(width: 15, height: 15)
             }
-            Text(item.displayText)
+            Text(item.text)
                 .font(.system(size: 13))
                 .foregroundStyle(S2.secondaryInk)
                 .lineLimit(1)
@@ -840,28 +880,11 @@ struct PendingStripView: View {
         .contentShape(Capsule())
     }
 
-    private func queuedMessageActions(for item: SessionStore.PendingSend) -> some View {
-        let row = presentation(for: item)
-        return StripMenuCard(row: row) { action in
+    private func queuedMessageActions(for item: QueuedMessageStripItem) -> some View {
+        StripMenuCard(row: item.presentation, actions: item.actions) { action in
             withAnimation(.easeOut(duration: 0.15)) { openMenuID.wrappedValue = nil }
-            perform(action, item)
+            onAction(action, item.id)
         }
-    }
-
-    private func perform(_ action: QueuedStripRow.Action, _ item: SessionStore.PendingSend) {
-        Task {
-            switch action {
-            case .sendNow, .trySendingNow: await store.sendQueuedNow(sessionID, item)
-            case .retry: await store.retryPending(sessionID, item)
-            case .edit:
-                if let editable = await store.editQueued(sessionID, item) { onEdit(editable) }
-            case .remove, .delete: await store.removeQueued(sessionID, item)
-            }
-        }
-    }
-
-    private func rowAccessibilityIdentifier(for item: SessionStore.PendingSend) -> String {
-        item.queuedForResume ? "pendingStripRowResuming" : "pendingStripRow"
     }
 }
 
@@ -869,6 +892,8 @@ struct PendingStripView: View {
 /// per action with its icon on the right, Send now's subtitle, destructive in red.
 private struct StripMenuCard: View {
     let row: QueuedStripRow
+    var actions: [QueuedStripRow.Action]? = nil
+    private var menuActions: [QueuedStripRow.Action] { actions ?? row.actions }
     let onPick: (QueuedStripRow.Action) -> Void
 
     private static let card = S2.color(dark: 0x2C2C2E, light: 0xFFFFFF)
@@ -885,7 +910,7 @@ private struct StripMenuCard: View {
                     .padding(.vertical, 8)
                 Rectangle().fill(Self.rule).frame(height: 0.5)
             }
-            ForEach(Array(row.actions.enumerated()), id: \.offset) { index, action in
+            ForEach(Array(menuActions.enumerated()), id: \.offset) { index, action in
                 Button { onPick(action) } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 0) {
@@ -906,12 +931,12 @@ private struct StripMenuCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(StripMenuCard.identifier(for: action))
-                if index < row.actions.count - 1 {
+                if index < menuActions.count - 1 {
                     Rectangle().fill(Self.rule).frame(height: 0.5)
                 }
             }
         }
-        .frame(width: row.actions.contains(.sendNow) ? 250 : 230)
+        .frame(width: menuActions.contains(.sendNow) ? 250 : 230)
         // No clip on the card: it would cut off the shadow (board: 0 12 40 at
         // 60% black, which darkens the strip under the menu). Rows are clear,
         // so the rounded background alone gives the shape.

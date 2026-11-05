@@ -463,14 +463,9 @@ public struct ChatDeliveryTransport: Sendable {
         state.outbox.first { $0.id == requestID }.map { $0.failure == nil ? "Queued" : "Retry" }
     }
     public func messages(_ id: String) -> [ChatMessageRecord] {
-        var messages = state.history[id] ?? []
-        let existing = Set(messages.filter { $0.role == "user" }.map(\.requestID))
-        var sequence = messages.map(\.sequence).max() ?? 0
-        for pending in queued(for: id) where !existing.contains(pending.id) {
-            sequence += 1
-            messages.append(.init(id: "local-" + pending.id, sequence: sequence, role: "user", text: pending.text, ts: pending.timestamp, requestID: pending.id))
-        }
-        return messages
+        // Only accepted sends belong in the transcript. The durable outbox
+        // stays visible in the queue strip until an acknowledgment or echo.
+        state.history[id] ?? []
     }
     public func remember(_ page: ChatHistoryPage, on host: ScheduledTaskHost) {
         guard !isDeleted(page.session.id) else { return }
@@ -516,9 +511,9 @@ public struct ChatDeliveryTransport: Sendable {
             }
         }
     }
-    public func retry(_ id: String) {
+    public func retry(_ id: String, requestID: String? = nil) {
         try? commit { state in
-            for i in state.outbox.indices where state.outbox[i].chatID == id { state.outbox[i].failure = nil }
+            for i in state.outbox.indices where state.outbox[i].chatID == id && (requestID == nil || state.outbox[i].id == requestID) { state.outbox[i].failure = nil }
             for i in state.creations.indices where state.creations[i].record.id == id { state.creations[i].failure = nil }
         }
     }

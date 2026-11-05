@@ -504,6 +504,7 @@ struct ChatSessionScreen: View {
     @State private var followsReply = true
     @State private var modelCatalog = ModelCatalogResponse.fallback
     #if os(iOS)
+    @State private var openQueueMenuID: String?
     @State private var showingFullTitle = false
     @State private var showingSubagents = false
     @State private var subagentsAfterSettings = false
@@ -638,10 +639,12 @@ struct ChatSessionScreen: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("chat_transcript_region")
                     .overlay(alignment: .top) { ConversationHeaderFade(height: max(safeArea.frame(in: .global).minY, 0)) }
-                VStack(spacing: 8) {
+                VStack(spacing: 0) {
                     if SubagentPill(agents: childAgents).isVisible {
                         ComposerPillRow(agents: childAgents, onSubagents: { showingSubagents = true })
+                            .padding(.bottom, 10)
                     }
+                    pendingStrip
                     composer
                 }
                     .safeAreaPadding(.bottom, keyboardOcclusionHeight > 0 ? nil : 0)
@@ -667,7 +670,9 @@ struct ChatSessionScreen: View {
             followNewest(duration: 0.2)
         }
         #else
-        transcriptContent(topInset: 0).safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        transcriptContent(topInset: 0).safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) { macPendingStrip; composer }
+        }
         #endif
     }
 
@@ -697,6 +702,7 @@ struct ChatSessionScreen: View {
 
     private func dismissComposer() {
         #if os(iOS)
+        openQueueMenuID = nil
         dismissKeyboard()
         #else
         composerFocused = false
@@ -871,6 +877,47 @@ struct ChatSessionScreen: View {
         #endif
     }
 
+    private var pendingMessages: [ChatQueuedMessage] { workspace.queued(for: sessionID) }
+    private func retryQueuedMessage(_ id: String) {
+        workspace.retry(sessionID, requestID: id)
+        Task { await model.refresh() }
+    }
+    #if os(iOS)
+    private var pendingStrip: some View {
+        QueuedMessageStrip(items: pendingMessages.map { message in
+            QueuedMessageStripItem(id: message.id, text: message.text,
+                presentation: QueuedStripRow(failed: message.failure != nil,
+                    queuedOffline: workspace.isLocal(sessionID) || error?.hasPrefix("Offline.") == true,
+                    queuedForResume: false, serverStatus: nil, agent: "claude"),
+                actions: [message.failure == nil ? .trySendingNow : .retry],
+                identifier: "chat_pending_strip_" + message.id)
+        }, openMenuID: $openQueueMenuID) { _, id in retryQueuedMessage(id) }
+            .padding(.horizontal, 12)
+            .padding(.bottom, pendingMessages.isEmpty ? 0 : 6)
+            .frame(maxWidth: ReadableColumn.maxWidth)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("chat_pending_strip")
+    }
+    #else
+    private var macPendingStrip: some View {
+        VStack(spacing: 6) {
+            ForEach(pendingMessages) { message in
+                HStack(spacing: 8) {
+                    Image(systemName: message.failure == nil ? "clock" : "exclamationmark.circle")
+                    Text(message.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(message.failure == nil ? "Queued" : "Not sent")
+                    Button("Retry") { retryQueuedMessage(message.id) }
+                        .accessibilityIdentifier("chat_queue_retry_" + message.id)
+                }
+                .font(.system(size: 13)).foregroundStyle(ChatColors.secondary)
+                .padding(.horizontal, 12).frame(height: 32)
+                .background(ChatColors.field, in: Capsule())
+                .accessibilityIdentifier("chat_pending_strip_" + message.id)
+            }
+        }.padding(.horizontal, 12).padding(.top, pendingMessages.isEmpty ? 0 : 6)
+    }
+    #endif
+
     #if os(iOS)
     private var chatModelMenu: some View {
         Menu {
@@ -952,7 +999,12 @@ struct ChatSessionScreen: View {
 
     @ViewBuilder private func transcript(topInset: CGFloat, width: CGFloat = 402) -> some View {
         if messages.isEmpty && record?.isWorking != true {
-            emptyChatState.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if pendingMessages.isEmpty {
+                emptyChatState.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("chat_pending_empty_transcript")
+            }
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -976,12 +1028,6 @@ struct ChatSessionScreen: View {
                                             if UIDevice.current.userInterfaceIdiom == .pad { filePane.open(ref) }
                                             else { viewingChatFile = ref }
                                         })
-                                    if message.rendersAsUserBubble, let original = messages.first(where: { $0.id == message.id }), let label = workspace.deliveryLabel(original.requestID) {
-                                        HStack(spacing: 8) {
-                                            Text(label).font(.caption).foregroundStyle(.secondary)
-                                            if label == "Retry" { Button("Retry") { workspace.retry(sessionID); Task { await model.refresh() } } }
-                                        }.accessibilityIdentifier("chat_delivery_" + original.requestID)
-                                    }
                                 }.id(message.stableID)
                             case .steps(let group):
                                 ToolStepGroupView(group: group, cwd: record?.workingDirectory, followsStep: item.followsStep) { title, text in
@@ -1094,15 +1140,6 @@ struct ChatSessionScreen: View {
                 .foregroundStyle(ChatColors.hex(0xF2F2F7)).textSelection(.enabled)
                 .padding(.horizontal, isDesktop ? 11 : 14).padding(.vertical, isDesktop ? 7 : 10)
                 .background(ChatColors.userBubble, in: RoundedRectangle(cornerRadius: isDesktop ? 15 : 20))
-            if let label = workspace.deliveryLabel(message.requestID) {
-                HStack(spacing: 8) {
-                    Text(label).font(.caption).foregroundStyle(ChatColors.secondary)
-                    if label == "Retry" {
-                        Button("Retry") { workspace.retry(sessionID); Task { await model.refresh() } }
-                            .font(.caption).accessibilityIdentifier("chat_retry_" + message.requestID)
-                    }
-                }.accessibilityIdentifier("chat_delivery_" + message.requestID)
-            }
         }.frame(maxWidth: isDesktop ? 278 : 290, alignment: .trailing)
     }
     private func stop() async {
