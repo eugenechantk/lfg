@@ -138,6 +138,18 @@ final class NewSessionDirectoryHintTests: XCTestCase {
         XCTAssertEqual(resolve("lfg")?.path, "/Users/me/dev/personal/lfg")
     }
 
+    /// bug-reports/022: New Session shows a path hint before the host's directory
+    /// list loads, and waits for the list only for a name (or no hint).
+    func testPathHintResolvesWithoutTheDirectoryList() {
+        XCTAssertEqual(NewSessionDirectoryHint.pathCandidate(for: "/Users/me/Library/Application Support/LinkInbox/items"),
+                       .init(name: "items", path: "/Users/me/Library/Application Support/LinkInbox/items"))
+        XCTAssertEqual(NewSessionDirectoryHint.pathCandidate(for: "~/Library/Mobile Documents/com~apple~CloudDocs/Noto"),
+                       .init(name: "Noto", path: "~/Library/Mobile Documents/com~apple~CloudDocs/Noto"))
+        XCTAssertNil(NewSessionDirectoryHint.pathCandidate(for: "noto"))
+        XCTAssertNil(NewSessionDirectoryHint.pathCandidate(for: "  "))
+        XCTAssertNil(NewSessionDirectoryHint.pathCandidate(for: nil))
+    }
+
     func testLinkedDirectoryFallsBackToInbox() {
         let inbox = "/Users/me/dev/inbox"
         XCTAssertEqual(NewSessionDirectoryHint.directory(for: "noto", in: candidates, inbox: inbox),

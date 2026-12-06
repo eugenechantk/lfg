@@ -208,6 +208,8 @@ struct NewSessionView: View {
             // A fresh directory starts on Claude Default while metadata loads.
             agent = .claude
             model = ""
+            // A link's text, host and path show before anything is loaded.
+            let linked = applyPrefillNow()
             if store.repos.isEmpty || store.root.isEmpty {
                 await store.loadCreateMetadata()
             }
@@ -234,11 +236,12 @@ struct NewSessionView: View {
             }
             // After the directory list has loaded, so a spoken project name can
             // resolve against the host's repos.
-            await applyPrefill()
+            if let linked { await finishPrefill(linked) }
         }
         // A link that arrives while this screen is already open replaces the draft.
         .onChange(of: prefill?.id) { _, _ in
-            Task { await applyPrefill() }
+            guard let linked = applyPrefillNow() else { return }
+            Task { await finishPrefill(linked) }
         }
     }
 
@@ -255,8 +258,15 @@ struct NewSessionView: View {
     /// the whole draft: anything it leaves out or names wrongly falls back to
     /// what a freshly opened screen shows, so a second link never inherits the
     /// first one's project, host or model.
-    private func applyPrefill() async {
-        guard let request = prefill else { return }
+    ///
+    /// In two steps. This one, synchronous, applies everything that needs nothing
+    /// from the host: the text, the host and a directory given as a path. It used
+    /// to wait for the directory list and model catalog too, and right after the
+    /// app returned from the background those took ~6s — the screen sat blank on
+    /// Inbox, and text typed meanwhile was overwritten when the link landed
+    /// (`bug-reports/022`). `finishPrefill` does the rest once they have loaded.
+    private func applyPrefillNow() -> NewSessionPrefill? {
+        guard let request = prefill else { return nil }
         prefill = nil
         appliedPrefillID = request.id
         selectedPurpose = .conversation
@@ -266,11 +276,27 @@ struct NewSessionView: View {
         agent = .claude
         model = ""
         modelPickedExplicitly = false
+        if let path = NewSessionDirectoryHint.pathCandidate(for: link.directory) {
+            selectDirectory(path: path.path, label: path.name)
+        }
+        return request
+    }
+
+    /// The parts of a link that need the host's lists: a directory given by name
+    /// (or none, which means Inbox), a listed path's display name, and the model.
+    /// Never touches the text, so anything typed since the link landed stays.
+    private func finishPrefill(_ request: NewSessionPrefill) async {
+        guard appliedPrefillID == request.id else { return }   // a newer link took over
+        let link = request.link
         let target = NewSessionDirectoryHint.directory(
             for: link.directory,
             in: allDirectories.map { .init(name: $0.name, path: $0.path) },
             inbox: store.inbox)
-        selectDirectory(path: target.path, label: target.name)
+        if NewSessionDirectoryHint.pathCandidate(for: link.directory) == nil {
+            selectDirectory(path: target.path, label: target.name)
+        } else if cwd == target.path {
+            cwdLabel = target.name
+        }
         guard link.agent != nil || link.model != nil else { return }
         // Resolve against whatever catalog is cached so the chip is right at once,
         // then again against the chosen host's live catalog, which is where

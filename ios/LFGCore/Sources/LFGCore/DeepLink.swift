@@ -115,6 +115,15 @@ public enum NewSessionDirectoryHint {
             ?? candidates.first { looseKey(($0.path as NSString).lastPathComponent) == key }
     }
 
+    /// The directory a path hint (`/…`, `~…`) names, before the host's directory
+    /// list has loaded; nil for a name or no hint, which need that list. New
+    /// Session shows a path at once: right after the app returns from the
+    /// background, the list can take seconds to arrive.
+    public static func pathCandidate(for hint: String?) -> Candidate? {
+        guard let hint else { return nil }
+        return resolve(hint, in: [])
+    }
+
     /// The directory a linked New Session shows: the hint's match, else Inbox.
     /// A link describes the whole draft, so a missing or unknown hint must not
     /// leave a previous link's project selected. With no Inbox known yet the
