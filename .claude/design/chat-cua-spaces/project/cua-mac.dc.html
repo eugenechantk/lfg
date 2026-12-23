@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cua · Mac narrow window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button,textarea,input{font:inherit;color:inherit}
+button{background:transparent;border:0}
+textarea::placeholder{color:#8E8E93}
+
+</style>
+</helmet><div style="width: 400px; height: 860px; box-sizing: border-box; display: flex; flex-direction: column; background: #1B1B1E; color: #F4F4F6; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif; font-size: 13px; line-height: 1.35;"><sc-if value="{{isList}}" hint-placeholder-val="{{true}}">
+
+  <div style="display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 12px 0 14px; flex: none">
+    <div style="display: flex; gap: 8px; flex: none" aria-hidden="true"><span style="width: 12px; height: 12px; border-radius: 6px; background: #FF5F57"></span><span style="width: 12px; height: 12px; border-radius: 6px; background: #FEBC2E"></span><span style="width: 12px; height: 12px; border-radius: 6px; background: #28C840"></span></div>
+    <div style="flex: 1; display: flex; justify-content: center"><div role="tablist" aria-label="View" style="display: flex; padding: 3px; border-radius: 16px; background: rgba(255,255,255,0.07)"><span role="tab" aria-selected="false" style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 13px; color: #C9CBD3; font-size: 12px; font-weight: 600">Sessions<span style="min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: #FF9F0A; color: #1A1206; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center">2</span></span><span role="tab" aria-selected="false" style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 13px; color: #C9CBD3; font-size: 12px; font-weight: 600">Tasks<span style="min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: #FF9F0A; color: #1A1206; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center">2</span></span><span role="tab" aria-selected="true" style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 13px; background: rgba(255,255,255,0.16); color: #F4F4F6; font-size: 12px; font-weight: 600">Message<span style="min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: #FF9F0A; color: #1A1206; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center">1</span></span></div></div>
+    <button aria-label="Search agents" style="flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 15px; background: rgba(255,255,255,0.07); color: #D6D7DD">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg>
+    </button>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; font-size: 12px; color: #A8A8B0; flex: none">
+    <span style="width: 7px; height: 7px; border-radius: 4px; background: #32D74B"></span><span>Pro</span>
+    <span style="width: 7px; height: 7px; border-radius: 4px; background: #32D74B; margin-left: 4px"></span><span>Air</span>
+    <span style="color: #8A8A93">· 3 desktops, 1 free</span>
+    <span style="flex: 1"></span>
+    <button style="height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 11px; background: rgba(255,255,255,0.06); font-size: 11px; color: #C9CBD3">Most recent
+      <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+    </button>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding-bottom: 12px; border-top: 1px solid rgba(255,255,255,0.06)">
+    <a href="#" style="display: flex; align-items: stretch; gap: 10px; padding-left: 16px; opacity: 1; "><span style="flex: 0 0 30px; padding-top: 11px;"><span style="position: relative; display: flex; width: 30px; height: 30px; border-radius: 9px; background: #3A5A8C; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #F2F2F7;">M<span style="position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #FF9F0A; border: 2px solid #1B1B1E; box-sizing: content-box;"></span></span></span><span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: baseline; gap: 8px;"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Mail</span><span style="font-size: 11px; color: #8A8A93; font-variant-numeric: tabular-nums;">1m</span></span><span style="font-size: 12px; color: #FFB340; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Waiting for you to sign in to Google</span><span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8A8A93; white-space: nowrap; overflow: hidden;"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis;">Inbox triage and replies</span><span style="display: inline-flex; align-items: center; gap: 3px; color: #8A8A93;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>Desktop 2</span></span></span></span></a><a href="#" style="display: flex; align-items: stretch; gap: 10px; padding-left: 16px; opacity: 1; "><span style="flex: 0 0 30px; padding-top: 11px;"><span style="position: relative; display: flex; width: 30px; height: 30px; border-radius: 9px; background: #5E4A7D; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #F2F2F7;">P<span style="position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #30D158; border: 2px solid #1B1B1E; box-sizing: content-box;"></span></span></span><span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: baseline; gap: 8px;"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Patch</span><span style="font-size: 11px; color: #8A8A93; font-variant-numeric: tabular-nums;">4m</span></span><span style="font-size: 12px; color: #A8A8B0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Working · running the test suite</span><span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8A8A93; white-space: nowrap; overflow: hidden;"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis;">Code fixes in lfg · no desktop</span></span></span></span></a><a href="#" style="display: flex; align-items: stretch; gap: 10px; padding-left: 16px; opacity: 1; "><span style="flex: 0 0 30px; padding-top: 11px;"><span style="position: relative; display: flex; width: 30px; height: 30px; border-radius: 9px; background: #3F6B52; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #F2F2F7;">S<span style="position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #30D158; border: 2px solid #1B1B1E; box-sizing: content-box;"></span></span></span><span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: baseline; gap: 8px;"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Scout</span><span style="font-size: 11px; color: #8A8A93; font-variant-numeric: tabular-nums;">12m</span></span><span style="font-size: 12px; color: #A8A8B0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Working · comparing six supplier sites</span><span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8A8A93; white-space: nowrap; overflow: hidden;"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis;">Market research</span><span style="display: inline-flex; align-items: center; gap: 3px; color: #8A8A93;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>Desktop 1</span></span></span></span></a><a href="#" style="display: flex; align-items: stretch; gap: 10px; padding-left: 16px; opacity: 1; "><span style="flex: 0 0 30px; padding-top: 11px;"><span style="position: relative; display: flex; width: 30px; height: 30px; border-radius: 9px; background: #7A5A38; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #F2F2F7;">L<span style="position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #BF5AF0; border: 2px solid #1B1B1E; box-sizing: content-box;"></span></span></span><span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: baseline; gap: 8px;"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Ledger</span><span style="font-size: 11px; color: #8A8A93; font-variant-numeric: tabular-nums;">1h</span></span><span style="font-size: 12px; color: #A8A8B0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">New reply · 7 receipts filed</span><span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8A8A93; white-space: nowrap; overflow: hidden;"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis;">Expenses and receipts</span></span></span></span></a><a href="#" style="display: flex; align-items: stretch; gap: 10px; padding-left: 16px; opacity: 0.5; "><span style="flex: 0 0 30px; padding-top: 11px;"><span style="position: relative; display: flex; width: 30px; height: 30px; border-radius: 9px; background: #6B4448; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #F2F2F7;">B<span style="position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #FF9F0A; border: 2px solid #1B1B1E; box-sizing: content-box;"></span></span></span><span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: baseline; gap: 8px;"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Booker</span><span style="font-size: 11px; color: #8A8A93; font-variant-numeric: tabular-nums;">4h</span></span><span style="font-size: 12px; color: #FFB340; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Air is offline</span><span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8A8A93; white-space: nowrap; overflow: hidden;"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis;">Travel and bookings</span></span></span></span></a><a href="#" style="display: flex; align-items: stretch; gap: 10px; padding-left: 16px; opacity: 1; "><span style="flex: 0 0 30px; padding-top: 11px;"><span style="position: relative; display: flex; width: 30px; height: 30px; border-radius: 9px; background: #3F5F6B; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #F2F2F7;">A<span style="position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #0A84FF; border: 2px solid #1B1B1E; box-sizing: content-box;"></span></span></span><span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: baseline; gap: 8px;"><span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Archivist</span><span style="font-size: 11px; color: #8A8A93; font-variant-numeric: tabular-nums;">2d</span></span><span style="font-size: 12px; color: #A8A8B0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Ready for your next message</span><span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8A8A93; white-space: nowrap; overflow: hidden;"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis;">Reading queue and notes</span></span></span></span></a>
+  </div></sc-if><sc-if value="{{isChat}}" hint-placeholder-val="{{false}}">
+  <div style="display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 12px 0 14px; flex: none">
+    <div style="display: flex; gap: 8px; flex: none" aria-hidden="true"><span style="width: 12px; height: 12px; border-radius: 6px; background: #FF5F57"></span><span style="width: 12px; height: 12px; border-radius: 6px; background: #FEBC2E"></span><span style="width: 12px; height: 12px; border-radius: 6px; background: #28C840"></span></div>
+    <button aria-label="Back to agents" style="flex: none; width: 26px; height: 26px; margin-left: 4px; border-radius: 13px; background: rgba(255,255,255,0.07); display: flex; align-items: center; justify-content: center; color: #F4F4F6; cursor: pointer;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+    <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; justify-content: center;">
+      <span style="width: 22px; height: 22px; border-radius: 7px; background: #3F6B52; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #F2F2F7;">S</span>
+      <span style="display: flex; flex-direction: column;">
+        <span style="font-size: 13px; font-weight: 600;">Scout</span>
+        <span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: #A8A8B0;">
+          <span style="width: 6px; height: 6px; border-radius: 3px; background: #32D74B;"></span>
+          <span style="color: #5BE37A; font-weight: 600;">Working · 12m</span><span>· Desktop 1</span></span>
+      </span>
+    </span>
+    <button aria-label="Agent options" style="flex: none; width: 26px; height: 26px; border-radius: 13px; background: rgba(255,255,255,0.07); display: flex; align-items: center; justify-content: center; color: #F4F4F6; cursor: pointer;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2.2"></circle><circle cx="9" cy="17" r="2.2"></circle></svg></button>
+  </div>
+
+  <div style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
+    <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 11px; padding: 12px 14px;">
+      <div style="align-self: flex-end; max-width: 280px; background: #355C8F; color: #F2F2F7; border-radius: 15px; padding: 7px 11px; font-size: 13px; line-height: 18px;">check what the three suppliers changed on their pricing pages</div>
+      <div style="display: flex; align-items: center; gap: 7px; color: #8A8A93;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
+        <span style="flex: 1; font-size: 12px;">Took Desktop 1 — it was free</span>
+      </div>
+      <div style="font-size: 13px; line-height: 19px; color: #F4F4F6;">Two of the three have changed since last week. Panels are up 4%, the other two held.</div>
+      <div style="border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,159,10,0.40); padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
+        <span style="display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: #FFB340;">
+          <span style="width: 6px; height: 6px; border-radius: 3px; background: #FF9F0A;"></span>Waiting for you</span>
+        <span style="font-size: 13px; font-weight: 600; color: #F4F4F6;">Email the panel supplier for a revised quote?</span>
+        <span style="display: flex; gap: 6px; margin-top: 2px;">
+          <span style="height: 24px; padding: 0 11px; border-radius: 12px; background: #3B8EFF; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center;">Send it</span>
+          <span style="height: 24px; padding: 0 11px; border-radius: 12px; background: rgba(255,255,255,0.07); color: #F4F4F6; font-size: 12px; font-weight: 600; display: flex; align-items: center;">Keep as draft</span>
+        </span>
+      </div>
+    </div>
+
+    <a href="#" style="margin: 0 12px 8px; height: 38px; border-radius: 19px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.06); display: flex; align-items: center; gap: 9px; padding: 0 11px 0 4px; flex: none;">
+      <span style="display: block; width: 48px; height: 30px; border-radius: 6px; overflow: hidden; position: relative; background: linear-gradient(150deg, #332A4A, #1A172B);">
+        <span style="position: absolute; left: 14%; top: 22%; right: 12%; bottom: 14%; border-radius: 2px; background: #202124; border: 0.5px solid rgba(255,255,255,0.12);"></span>
+        <span style="position: absolute; left: 18%; top: 44%; width: 24%; height: 3px; border-radius: 2px; background: #8AB4F8;"></span>
+      </span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;">
+        <span style="font-size: 12px; font-weight: 600; color: #F4F4F6;">Desktop 1</span>
+        <span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: #5BE37A;">
+          <span style="width: 6px; height: 6px; border-radius: 3px; background: #32D74B;"></span>Scout is driving</span>
+      </span>
+      <span style="font-size: 12px; font-weight: 600; color: #8FB8FF;">Watch</span>
+    </a>
+    <div style="margin: 0 12px 12px; min-height: 66px; border-radius: 16px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.06); padding: 9px 8px 8px 12px; display: flex; flex-direction: column; justify-content: space-between; flex: none;">
+      <span style="font-size: 13px; color: #8A8A93;">Message Scout…</span>
+      <span style="display: flex; align-items: center; gap: 7px;">
+        <span style="height: 22px; padding: 0 8px; border-radius: 11px; background: rgba(255,255,255,0.07); display: flex; align-items: center; font-size: 11px; color: #C9CBD3;">Codex gpt-6.1 · High</span>
+        <span style="flex: 1;"></span>
+        <span style="width: 26px; height: 26px; border-radius: 13px; background: #F4F4F6; display: flex; align-items: center; justify-content: center;">
+          <span style="width: 9px; height: 9px; border-radius: 2px; background: #1B1B1E;"></span></span>
+      </span>
+    </div>
+  </div></sc-if></div></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"view": {"editor": "enum", "options": ["list", "chat"], "default": "list"}, "$preview": {"width": 400, "height": 860}}'>
+class Component extends DCLogic {
+
+  renderVals() {
+    const v = this.props.view || 'list';
+    return { isList: v === 'list', isChat: v === 'chat' };
+  }
+}
+</script>
+</body>
+</html>

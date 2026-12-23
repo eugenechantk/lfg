@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cua · When a desktop has to wait</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button,textarea,input{font:inherit;color:inherit}
+button{background:transparent;border:0}
+textarea::placeholder{color:#8E8E93}
+
+</style>
+</helmet><div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #000000; color: #FFFFFF; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; -webkit-font-smoothing: antialiased;">
+
+<div style="position: absolute; top: 112px; left: 0; right: 0; bottom: 140px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 0 16px 8px; box-sizing: border-box;">
+    <div style="align-self: flex-end; max-width: 290px; background: #355C8F; color: #F2F2F7; border-radius: 20px; padding: 9px 14px; font-size: 17px; line-height: 22px;">check what the three suppliers changed on their pricing pages</div>
+    <div style="font-size: 17px; line-height: 24px; color: #F2F2F7;">{{lead}}</div>
+    <div style="border-radius: 18px; background: #1C1C1E; border: 1px solid {{cardEdge}}; padding: 13px 14px 14px; display: flex; flex-direction: column; gap: 10px;"><div style="display: flex; align-items: center; gap: 7px;"><span style="width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: {{eyeDot}}; box-shadow: {{eyeHalo}};"></span><span style="flex: 1 1 auto; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: {{eyeColor}};">{{eyeText}}</span><span style="font-size: 12px; color: #8E8E93;">{{stamp}}</span></div>
+      <div style="display: flex; flex-direction: column; gap: 4px;">
+        <span style="font-size: 17px; line-height: 22px; font-weight: 600;">{{title}}</span>
+        <span style="font-size: 14px; line-height: 19px; color: #D1D1D6;">{{body}}</span>
+      </div>
+      <sc-if value="{{hasLedger}}" hint-placeholder-val="{{true}}">
+        <div style="border-radius: 12px; background: #2C2C2E; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">
+          <sc-for list="{{ledger}}" as="l" hint-placeholder-count="5">
+            <span style="display: flex; align-items: baseline; gap: 8px; border-top: {{l.rule}};  padding-top: {{l.pad}};">
+              <span style="flex: 1 1 auto; min-width: 0; font-size: 13px; color: {{l.color}};">{{l.label}}</span>
+              <span style="flex: 0 0 auto; font-size: 13px; font-weight: {{l.weight}}; font-variant-numeric: tabular-nums; color: {{l.color}};">{{l.value}}</span>
+            </span>
+          </sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{hasButtons}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; gap: 8px;">
+          <button type="button" style="flex: 1 1 auto; min-height: 44px; border-radius: 22px; background: {{primaryBg}}; color: {{primaryFg}}; font-size: 15px; font-weight: 600; cursor: pointer;">{{primary}}</button>
+          <button type="button" style="min-height: 44px; padding: 0 16px; border-radius: 22px; background: #2C2C2E; color: #F2F2F7; font-size: 15px; font-weight: 600; cursor: pointer;">{{secondary}}</button>
+        </div>
+      </sc-if>
+      <span style="font-size: 12px; line-height: 17px; color: #8E8E93;">{{foot}}</span></div>
+    <div style="font-size: 17px; line-height: 24px; color: #F2F2F7;">{{afterText}}</div>
+    <sc-if value="{{hasWork}}" hint-placeholder-val="{{true}}"><div style="display: flex; align-items: center; gap: 8px; padding: 2px 0; color: #A1A1A6;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5"></path></svg><span style="flex: 1 1 auto; font-size: 15px;">Pulled last week’s saved prices from the project files</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#636366" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></div></sc-if>
+  </div>
+
+  <div style="position: absolute; top: 0; left: 0; right: 0; height: 124px; background: linear-gradient(#000000 72%, rgba(0,0,0,0)); pointer-events: none;"></div>
+  <div style="position: absolute; top: 54px; left: 16px; right: 16px; height: 56px; display: flex; align-items: center; gap: 10px;">
+    <a href="cua-list.dc.html" aria-label="Back to Spaces" style="width: 44px; height: 44px; flex: 0 0 44px; border-radius: 22px; background: rgba(44,44,46,0.92); box-shadow: 0 2px 12px rgba(0,0,0,0.5); border: 0.5px solid rgba(255,255,255,0.10); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+    <a href="cua-sheet.dc.html" style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;">
+      <span style="font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;">Scout</span>
+      <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #A1A1A6; white-space: nowrap;"><span style="width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: {{dotColor}}; box-shadow: {{dotHalo}};"></span><span style="color: {{statusColor}}; font-weight: 600;">{{statusLabel}}</span><span>{{statusTail}}</span></span>
+    </a>
+    <a href="cua-sheet.dc.html" aria-label="Space tools and options" style="width: 44px; height: 44px; flex: 0 0 44px; border-radius: 22px; background: rgba(44,44,46,0.92); box-shadow: 0 2px 12px rgba(0,0,0,0.5); border: 0.5px solid rgba(255,255,255,0.10); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2.2"></circle><circle cx="9" cy="17" r="2.2"></circle></svg></a>
+  </div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 196px; background: linear-gradient(rgba(0,0,0,0), #000000 22%); pointer-events: none;"></div>
+
+  <div style="position: absolute; left: 12px; right: 12px; bottom: 28px; height: 96px; border-radius: 24px; background: #1C1C1E; border: 0.5px solid #38383A; box-sizing: border-box; padding: 11px 10px 10px 16px; display: flex; flex-direction: column; justify-content: space-between;">
+    <textarea aria-label="Message" rows="1" placeholder="Message Scout…" value="{{draft}}" onInput="{{onType}}" style="border: 0; outline: none; resize: none; padding: 0; background: transparent; font: inherit; font-size: 17px; line-height: 22px; color: #FFFFFF;"></textarea>
+    <span style="display: flex; align-items: center; gap: 8px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A1A1A6" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"></path></svg>
+      <span style="height: 28px; padding: 0 10px; border-radius: 14px; background: #2C2C2E; display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 500; color: #D1D1D6;">Codex gpt-6.1 · High
+        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></span>
+      <span style="flex: 1 1 auto;"></span>
+      <sc-if value="{{showStop}}" hint-placeholder-val="{{false}}">
+        <button aria-label="Stop the agent" style="width: 34px; height: 34px; border: 0; border-radius: 17px; background: #F2F2F7; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;">
+          <span style="width: 11px; height: 11px; border-radius: 3px; background: #000000;"></span>
+        </button>
+      </sc-if>
+      <sc-if value="{{showSend}}" hint-placeholder-val="{{true}}">
+        <button onClick="{{send}}" aria-label="Send" style="width: 34px; height: 34px; border: 0; border-radius: 17px; background: #0A6EE0; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+        </button>
+      </sc-if>
+    </span>
+  </div>
+</div></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}, "state": {"editor": "enum", "options": ["memory", "startfail", "offline"], "default": "memory"}}'>
+class Component extends DCLogic {
+
+  renderVals() {
+    const st = this.props.state || 'memory';
+    const d = (this.state && this.state.draft) || '';
+    const line = (c, label, tail) => ({ dotColor: c, dotHalo: 'none', statusColor: c, statusLabel: label, statusTail: tail });
+    const L = (label, value, o) => Object.assign({
+      label, value, color: '#D1D1D6', weight: '400', rule: '0', pad: '0' }, o || {});
+    const M = {
+      memory: {
+        cardEdge: 'rgba(255,159,10,0.40)', eyeDot: '#FF9F0A', eyeHalo: '0 0 0 3px rgba(255,159,10,0.22)',
+        eyeColor: '#FFB340', eyeText: 'Waiting for a desktop', stamp: '40s',
+        lead: 'That needs a browser, so I\u2019m getting a desktop.',
+        title: 'Pro needs to keep 4 GB free',
+        body: 'All three desktops are busy, and starting another would take Pro under its floor. I\u2019ll start one the moment there\u2019s room.',
+        hasLedger: true,
+        ledger: [
+          L('Free on Pro now', '6.1 GB'),
+          L('Held for a desktop already starting', '\u22121.0 GB', { color: '#8E8E93' }),
+          L('This desktop needs about', '\u22122.1 GB', { color: '#8E8E93' }),
+          L('Would leave', '3.0 GB', { color: '#FFB340', weight: '600',
+            rule: '0.5px solid ' + '#38383A', pad: '7px' }),
+          L('Must stay free', '4.0 GB', { color: '#8E8E93' })
+        ],
+        hasButtons: true, primary: 'Keep waiting', primaryBg: '#2C2C2E', primaryFg: '#F2F2F7',
+        secondary: 'Cancel',
+        foot: 'I\u2019ll try again when a desktop is given back or memory frees up. There are two requests ahead of you.',
+        afterText: 'Nothing is stuck \u2014 here\u2019s what I can do without a screen.',
+        hasWork: true,
+        status: line('#FF9F0A', 'Waiting for a desktop \u00b7 40s', ' \u00b7 2 ahead')
+      },
+      startfail: {
+        cardEdge: 'rgba(255,69,58,0.30)', eyeDot: '#FF453A', eyeHalo: 'none',
+        eyeColor: '#FF453A', eyeText: 'Couldn\u2019t start a desktop', stamp: '1m ago',
+        lead: 'That needs a browser, so I\u2019m getting a desktop.',
+        title: 'Desktop 4 never finished starting',
+        body: 'It came up but its tools never answered, so I stopped it. Nothing is still held for it.',
+        hasLedger: false, ledger: [],
+        hasButtons: true, primary: 'Try again', primaryBg: '#0A6EE0', primaryFg: '#FFFFFF',
+        secondary: 'Not now',
+        foot: 'Nothing you asked for was lost, and nothing was sent.',
+        afterText: 'I\u2019ll keep going on the parts that don\u2019t need a screen meanwhile.',
+        hasWork: true,
+        status: line('#FF453A', 'Couldn\u2019t start a desktop \u00b7 1m', ' \u00b7 Pro')
+      },
+      offline: {
+        cardEdge: 'rgba(255,159,10,0.40)', eyeDot: '#FF9F0A', eyeHalo: '0 0 0 3px rgba(255,159,10,0.22)',
+        eyeColor: '#FFB340', eyeText: 'Host offline', stamp: '14m',
+        lead: 'That needs a browser, so I\u2019m getting a desktop.',
+        title: 'Air is offline, so I used Pro',
+        body: 'Air\u2019s desktop can\u2019t be reached. I took one on Pro instead. Files you shared from Air aren\u2019t readable until it\u2019s back.',
+        hasLedger: false, ledger: [],
+        hasButtons: false, primary: '', primaryBg: '#2C2C2E', primaryFg: '#F2F2F7', secondary: '',
+        foot: 'Our conversation is unaffected.',
+        afterText: 'Two of the three pricing pages are done. The third needs a file from Air, so I\u2019ve left it.',
+        hasWork: false,
+        status: line('#30D158', 'Working \u00b7 1m', ' \u00b7 Desktop 1 \u00b7 Air offline')
+      }
+    };
+    const m = M[st];
+    return Object.assign({}, m, m.status, {
+      draft: d, onType: (e) => this.setState({ draft: e.target.value }),
+      showStop: false, showSend: true, send: () => this.setState({ draft: '' })
+    });
+  }
+}
+</script>
+</body>
+</html>
