@@ -27,9 +27,11 @@ swiftc "${LFG_DESKTOP_OPTIMIZATION:--O}" -parse-as-library \
   DesktopNotifications.swift \
   DesktopITerm.swift \
   DesktopNotificationTests.swift \
+  MacMarkdownTests.swift \
   SessionsListS2.swift \
   ScheduledTasksPane.swift \
   ../shared/ScheduledTasksView.swift \
+  ../shared/ModelEffortMenu.swift \
   ../shared/Tasks/*.swift \
   ../shared/Usage/*.swift \
   ../ios/LFGCore/Sources/LFGCore/AccountUsage.swift \
@@ -45,6 +47,7 @@ swiftc "${LFG_DESKTOP_OPTIMIZATION:--O}" -parse-as-library \
   ../ios/LFGCore/Sources/LFGCore/TaskDetailPresentation.swift \
   ../ios/LFGCore/Sources/LFGCore/ScheduleDraft.swift \
   ../ios/LFGCore/Sources/LFGCore/ModelCatalog.swift \
+  ../ios/LFGCore/Sources/LFGCore/ModelChipLabel.swift \
   ../ios/LFGCore/Sources/LFGCore/SessionEffort.swift \
   ../ios/LFGCore/Sources/LFGCore/SessionSearchOrder.swift \
   ../ios/LFGCore/Sources/LFGCore/HiddenDirs.swift \
@@ -53,6 +56,11 @@ swiftc "${LFG_DESKTOP_OPTIMIZATION:--O}" -parse-as-library \
   ../ios/LFGCore/Sources/LFGCore/DesktopSessionList.swift \
   ../ios/LFGCore/Sources/LFGCore/SSEFrameParser.swift \
   ../ios/LFGCore/Sources/LFGCore/TaskDirectoryGrouping.swift
+
+# The transcript is fully offline, including parsing, sanitization, and syntax
+# highlighting. Keep the libraries and licenses together in the signed bundle.
+mkdir -p "$APP/Contents/Resources/MarkdownViewer"
+cp MarkdownVendor/* "$APP/Contents/Resources/MarkdownViewer/"
 
 # App icon: reuse the iOS client's 1024px icon, converted to .icns.
 if [[ -f "$ICON_SRC" ]]; then

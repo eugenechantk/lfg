@@ -287,6 +287,10 @@ public struct AgentPrompt: Codable, Sendable, Hashable {
     public var permission: PromptPermission?
     /// For a plan approval: the plan text and the file Claude wrote it to.
     public var plan: PromptPlan?
+    /// Which question of a multi-question call this is ("2 of 3"). Claude and
+    /// Codex show such a call one question at a time. Nil for a single question
+    /// and from older servers.
+    public var step: PromptStep?
 
     public init(
         question: String,
@@ -299,12 +303,29 @@ public struct AgentPrompt: Codable, Sendable, Hashable {
         askedAt: Double? = nil,
         kind: String? = nil,
         permission: PromptPermission? = nil,
-        plan: PromptPlan? = nil
+        plan: PromptPlan? = nil,
+        step: PromptStep? = nil
     ) {
         self.question = question; self.options = options; self.detail = detail
         self.header = header; self.multiSelect = multiSelect; self.context = context
         self.signIn = signIn; self.askedAt = askedAt
         self.kind = kind; self.permission = permission; self.plan = plan
+        self.step = step
+    }
+}
+
+/// A question's place in a multi-question call: `index` of `total`, 1-based.
+/// Lenient: a malformed step decodes as 0 of 0, which the panel ignores.
+public struct PromptStep: Codable, Sendable, Hashable {
+    public var index: Int
+    public var total: Int
+
+    public init(index: Int, total: Int) { self.index = index; self.total = total }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = (try? c.decodeIfPresent(Int.self, forKey: .index)) ?? 0
+        total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
     }
 }
 
@@ -573,13 +594,14 @@ public struct NewSessionRequest: Codable, Sendable {
     public var prompt: String
     public var agent: String?     // claude | codex
     public var model: String?
+    public var effort: String?
     public var user: String?
     public var purpose: SessionCreationPurpose?
     public var timezone: String?
 
-    public init(cwd: String, prompt: String, agent: String? = nil, model: String? = nil, user: String? = nil,
+    public init(cwd: String, prompt: String, agent: String? = nil, model: String? = nil, effort: String? = nil, user: String? = nil,
                 purpose: SessionCreationPurpose? = nil, timezone: String? = nil) {
-        self.cwd = cwd; self.prompt = prompt; self.agent = agent; self.model = model; self.user = user
+        self.cwd = cwd; self.prompt = prompt; self.agent = agent; self.model = model; self.effort = effort; self.user = user
         self.purpose = purpose; self.timezone = timezone
     }
 }

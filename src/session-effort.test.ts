@@ -9,6 +9,12 @@ import {
 } from "./session-effort.ts";
 
 describe("effort validation", () => {
+  it("accepts new levels only when the installed CLI offers them", () => {
+    expect(validateEffortForAgent("codex", "persistent", ["high", "persistent"])).toBeNull();
+    expect(validateEffortForAgent("claude", "future-mode", ["future-mode"])).toBeNull();
+    expect(validateEffortForAgent("codex", "persistent", ["high"])).toMatch(/does not accept/);
+    expect(validateEffortForAgent("codex", "high; rm", ["high; rm"])).toMatch(/unknown effort/);
+  });
   it("accepts each CLI's levels and nothing that could reach a shell", () => {
     expect(validateEffortForAgent("claude", "xhigh")).toBeNull();
     expect(validateEffortForAgent("codex", "ultra")).toBeNull();
@@ -53,6 +59,10 @@ describe("Codex effort from the footer", () => {
     expect(codexEffortFromPane("› Ask Codex to do anything\n  GPT-6-Sol high fast · ~/dev/inbox        ⚠ 2 warnings · f2 to view\n")).toBe("high");
     expect(codexEffortFromPane("  GPT-6-Sol xhigh fast · ~/dev/inbox")).toBe("xhigh");
     expect(codexEffortFromPane("  GPT-5.6-Sol ultra · ~/project · Main [default]")).toBe("ultra");
+    expect(codexEffortFromPane("  GPT-6.3-Astra persistent fast · ~/project")).toBe("persistent");
+    expect(codexEffortFromPane("  GPT-6.3-Astra future_mode · ~/project")).toBe("future_mode");
+    expect(codexEffortFromPane("  GPT-6.3-Astra persistent · ~/project\n  ← for agents · ? for shortcuts       ⚠ 1 warning · f2 to view")).toBe("persistent");
+    expect(codexEffortFromPane("  GPT-6.3-Astra default · ~/project\n  ← for agents · ? for shortcuts")).toBeNull();
   });
   it("returns null while the footer is animating or hidden by a picker", () => {
     expect(codexEffortFromPane("» Ask Codex to do anything\n                    U L T R A                ⚠ 2 warnings · f2 to view")).toBeNull();
@@ -71,6 +81,7 @@ describe("Codex reasoning picker rows", () => {
     expect(codexReasoningOption("More reasoning… (current)  Max and Ultra consume usage limits faster")).toBe("more");
     expect(codexReasoningOption("Max    For difficult problems · higher usage")).toBe("max");
     expect(codexReasoningOption("Ultra  For demanding work using multiple agents")).toBe("ultra");
+    expect(codexReasoningOption("Persistent (current)  Keep working on long-running tasks")).toBe("persistent");
     expect(codexReasoningOption("GPT-6-Sol (current)    Workhorse model")).toBeNull();
   });
 });

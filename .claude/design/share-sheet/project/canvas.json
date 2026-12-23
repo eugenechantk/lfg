@@ -3398,7 +3398,7 @@
    "kind": "title1",
    "maxW": 2740,
    "page": "share-sheet",
-   "text": "After Send: it says what happened, then closes itself"
+   "text": "After Send: a sent share closes the sheet at once; only a queued one shows a note"
   },
   "shTitleOld": {
    "x": 0,
@@ -3430,7 +3430,7 @@
    "w": 460,
    "fill": "blue",
    "page": "share-sheet",
-   "text": "The flow (Eugene's pick, Oct 23)\n\nAny app → Share → LFG → Send to → tap a session → the panel comes up → edit the text → Send.\n\nMost of the sheet is search and the list. Nothing is chosen when it opens, so the keyboard stays down and the list gets the screen.\n\nPinned row: New session (your New Session defaults; ••• changes host, folder and agent). Then Recent (the five sessions you messaged last), All sessions (the rest by last activity, so closed ones sink), then Chats. Search finds sessions and chats and keeps them in separate sections, sessions first.\n\nChoosing a session raises the panel: the preview, the text field, who gets it and what Send will do, then Send. The panel is its own lighter surface (#48484A over #2C2C2E cards on the #1C1C1E list), and the text field drops back to the list colour with a visible border, as in the reference (Nov 5).\n\nThe text field is exactly what is sent. It starts with the link; you type around it. Attachments are the one addition: they upload to the session's host when you send, and their paths go in after the text, as the paperclip does today.\n\nIn the session (last two boards): a working session holds it in the soft strip until its turn takes it; then it is a plain blue bubble. An idle session shows the bubble at once."
+   "text": "The flow (Eugene's pick, Oct 23)\n\nAny app → Share → LFG → Send to → tap a session → the panel comes up → edit the text → Send.\n\nMost of the sheet is search and the list. Nothing is chosen when it opens, so the keyboard stays down and the list gets the screen.\n\nPinned row: New session (your New Session defaults; ••• changes host, folder and agent). Then Recent (the five sessions you messaged last), All sessions (the rest by last activity, so closed ones sink), then Chats. Search finds sessions and chats and keeps them in separate sections, sessions first.\n\nChoosing a session raises the panel: the preview, the text field, who gets it and what Send will do, then Send. The panel is its own lighter surface (#48484A over #2C2C2E cards on the #1C1C1E list), and the text field drops back to the list colour with a visible border, as in the reference (Nov 5).\n\nThe text field is exactly what is sent. It starts with the link and an empty line under it, so typing starts on its own line (Nov 6). Attachments are the one addition: they upload to the session's host when you send, and their paths go in after the text, as the paperclip does today.\n\nIn the session (last two boards): a working session holds it in the soft strip until its turn takes it; then it is a plain blue bubble. An idle session shows the bubble at once."
   },
   "shDecisions": {
    "x": 3800,
@@ -3438,7 +3438,7 @@
    "w": 460,
    "fill": "orange",
    "page": "share-sheet",
-   "text": "Decisions worth arguing with\n\n1. ONE SESSION PER SHARE. The reference app lets you tick several. Sending one link to two agents is rare, and the panel's “what Send will do” line needs one recipient. Ticking another session moves the check.\n\n2. WHAT YOU SEE IS WHAT IS SENT. No hidden title or template is added to the text. The preview is only a preview.\n\n3. RECENT = THE SESSIONS YOU MESSAGED LAST (lastUserAt), not the ones that are busy. That is the reference's “frequently contacted”.\n\n4. THE CHECK IS BLUE, not the reference's green: blue is the S2 accent for send.\n\n5. NEW SESSION IS THE PINNED ROW, like the reference's “My status”. Its ••• is the one button in a row anywhere in LFG; it is there because a new session has settings and a session does not.\n\n6. AFTER SEND it shows what happened for about 2 seconds, then closes (row 3). The reference app just closes; ours says when a message will wait or was queued."
+   "text": "Decisions worth arguing with\n\n1. ONE SESSION PER SHARE. The reference app lets you tick several. Sending one link to two agents is rare, and the panel's “what Send will do” line needs one recipient. Ticking another session moves the check.\n\n2. WHAT YOU SEE IS WHAT IS SENT. No hidden title or template is added to the text. The preview is only a preview.\n\n3. RECENT = THE SESSIONS YOU MESSAGED LAST (lastUserAt), not the ones that are busy. That is the reference's “frequently contacted”.\n\n4. THE CHECK IS BLUE, not the reference's green: blue is the S2 accent for send.\n\n5. NEW SESSION IS THE PINNED ROW, like the reference's “My status”. Its ••• is the one button in a row anywhere in LFG; it is there because a new session has settings and a session does not.\n\n6. AFTER SEND the sheet closes at once, like the reference (Nov 6). Only a share that could not send yet (busy chat, offline host) shows its Queued note for about 2 seconds. The row-3 boards for sent states are kept as history."
   },
   "shEntry": {
    "x": 3800,

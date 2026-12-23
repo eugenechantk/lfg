@@ -1051,9 +1051,10 @@ struct SessionDetailView: View {
     }
 
     private var filePaneTranscriptHeader: some View {
-        ConversationPaneHeader(listTitle: "Show sessions", listIdentifier: "filePaneShowSessions",
+        ConversationPaneHeader(listTitle: paneNavigation.listVisible ? "Hide sessions" : "Show sessions",
+            listIdentifier: "filePaneShowSessions",
             needsInputCount: paneNavigation.needsInputCount, optionsTitle: "Session",
-            optionsIdentifier: "filePaneSessionOptions", onShowList: paneNavigation.showList,
+            optionsIdentifier: "filePaneSessionOptions", onShowList: paneNavigation.toggleList,
             onOptions: { presentedSheet = .session }) {
             SessionTitleBarContent(title: displayTitle, status: statusLineState,
                 queued: pendingBars.filter { !$0.failed }.count, hostLabel: hostLabel,
@@ -1885,52 +1886,20 @@ private struct ComposerModelChip: View {
         let sections = SessionHandoff.modelSections(current: kind, closed: closed,
                                                     catalog: store.modelCatalog(forSession: sid))
         let efforts = closed ? [] : store.modelCatalog(forSession: sid).efforts(for: kind, model: session?.model)
-        Menu {
-            if locked {
-                Text("Change the model when this turn ends")
-            }
-            ForEach(sections.indices, id: \.self) { i in
-                let section = sections[i]
-                Section(section.title) {
-                    ForEach(section.models, id: \.self) { model in
-                        let isCurrent = agent == section.agent.rawValue && session?.model == model
-                        Button {
-                            Task {
-                                if let id = await store.switchModel(sid, to: AgentModelSelection(agent: section.agent, model: model)) {
-                                    store.requestSelection(id)
-                                }
-                            }
-                        } label: {
-                            if isCurrent {
-                                Label(ModelChipLabel.model(model), systemImage: "checkmark")
-                            } else {
-                                Text(ModelChipLabel.model(model))
-                            }
-                        }
-                        .disabled(unavailable)
-                    }
+        ModelEffortMenu(sections: sections, selectedAgent: kind, selectedModel: session?.model,
+            efforts: efforts, selectedEffort: session?.effort, modelsDisabled: unavailable,
+            effortDisabled: unavailable || changing, effortTitle: changing ? "Changing effort…" : "Effort",
+            notice: locked ? "Change the model when this turn ends" : nil, identifier: "composer.modelChip",
+            onModel: { selection in
+                Task {
+                    if let id = await store.switchModel(sid, to: selection) { store.requestSelection(id) }
                 }
-            }
-            if !efforts.isEmpty {
-                Section(changing ? "Changing effort…" : "Effort") {
-                    ForEach(efforts, id: \.self) { level in
-                        Button {
-                            Task { await store.setEffort(sid, to: level) }
-                        } label: {
-                            if session?.effort == level {
-                                Label(SessionEffort.displayName(level), systemImage: "checkmark")
-                            } else {
-                                Text(SessionEffort.displayName(level))
-                            }
-                        }
-                        .disabled(unavailable || changing)
-                    }
-                }
-            }
-        } label: {
+            }, onEffort: { level in
+                guard let level else { return }
+                Task { await store.setEffort(sid, to: level) }
+            }) {
             ComposerModelLabel(text: switching ? "Switching…" : ModelChipLabel.text(model: session?.model, effort: session?.effort))
         }
-        .accessibilityIdentifier("composer.modelChip")
     }
 }
 

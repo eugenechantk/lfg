@@ -57,3 +57,10 @@ Product tier. Follows `.codex/feature/ios-share-sheet.md` (the shipped extension
 - Send is a filled blue capsule (#0A6EE0, white label, 44pt tall), not a text link; Retry and the spinner live in the same button.
 - The sheet background is darker (#111113 dark) so the search pill (#3A3A3C) stands out. Cards are pinned to #2C2C2E because `tertiarySystemBackground` lifts to #3A3A3C inside a sheet and matched the pill. Measured in the simulator: background 17, cards 44, pill 58, panel 72 (grey levels), like the reference's 22 / 36 / 64 / 66.
 - Canvas `sh2-*` boards follow both changes.
+
+## 2026-11-06: close on send, type under the link
+
+- A sent share closes the sheet at once; the "Sent" line is gone (and `ShareComposerModel.confirmation` with it). A queued share still shows its note for about 2 seconds, since it has not been sent.
+- The draft opens as the shared text plus one empty line (`ShareDraft.typingLine`), so typing starts under the link. `ShareJob.message` already trims it, so nothing extra is sent.
+- Verified on the iPhone 17 Pro sim against the scratch host: tapping the empty line and typing put the text under the link; Send closed the sheet within about a second; the chat's user turn was exactly `<link>\nSummarize this page`. `ShareCaptureTests` 19/19 (new: `draftOpensOnAFreshLineUnderTheLinkAndSendingTrimsIt`).
+- Canvas Version 127: drafts put the link first, the After Send title and decision 6 now say the sheet closes on send.

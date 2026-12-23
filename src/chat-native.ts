@@ -45,7 +45,16 @@ function liveWorkerGroup(pid:number){
 }
 type Pending={input:ChatRunInput;parser:ChatClaudeOutput;resolve:(value:string)=>void;reject:(error:Error)=>void};
 
+/** A chat whose context is at least this large is compacted when its worker goes idle. */
+export const COMPACT_AT_TOKENS=150_000;
+/** Longest wait for an idle compaction (a 355K-token chat took 63 s) before the worker is stopped. */
+const COMPACT_TIMEOUT_MS=180_000;
+
 class ClaudeConversationWorker {
+ /** Context size of the last main-chain model call (input + cache read + cache write). */
+ private contextTokens=0;
+ /** An idle /compact in flight. Its events are housekeeping and belong to no chat turn. */
+ private compaction?:{done:()=>void;promise:Promise<void>;timer:ReturnType<typeof setTimeout>;waiters:number};
  private proc:ReturnType<typeof Bun.spawn>;
  private pending?:Pending;
  private initialized=false;
@@ -89,7 +98,9 @@ class ClaudeConversationWorker {
    if(this.pending)throw Error(this.stderr.trim().slice(-1000)||'The provider stopped before completing this reply. Your conversation is saved.');
   }catch(error){this.fail(error instanceof Error?error:Error(String(error)));}
   finally{
-   this.closed=true;clearTimeout(this.idleTimer);this.terminate();await this.proc.exited;await errors;
+   this.closed=true;clearTimeout(this.idleTimer);
+   const c=this.compaction;this.compaction=undefined;if(c){clearTimeout(c.timer);c.done();}
+   this.terminate();await this.proc.exited;await errors;
    unregisterChatRuntimePid(this.proc.pid);
    for(const input of new Set([...this.childOwners.values(),...(this.lastInput?[this.lastInput]:[])])){
     try{await input.onWorkerStopped?.();}catch{console.warn('Chat child status could not be saved.');}
@@ -99,6 +110,14 @@ class ClaudeConversationWorker {
   }
  }
  private async event(event:any){
+  if(this.compaction){
+   if(!event.parent_tool_use_id&&event.type==='system'&&event.subtype==='compact_boundary')this.contextTokens=Number(event.compact_metadata?.post_tokens)||0;
+   if(!event.parent_tool_use_id&&event.type==='result')this.endCompaction(false);
+   return;
+  }
+  if(event.type==='assistant'&&!event.parent_tool_use_id&&event.message?.usage){
+   const u=event.message.usage;this.contextTokens=(u.input_tokens??0)+(u.cache_read_input_tokens??0)+(u.cache_creation_input_tokens??0);
+  }
   const pending=this.pending;
   if(!event.parent_tool_use_id&&event.session_id&&event.session_id!==this.context.providerSessionID)throw Error('The provider returned a different conversation.');
   const owner=event.parent_tool_use_id??event.tool_use_id;
@@ -130,14 +149,36 @@ class ClaudeConversationWorker {
   clearTimeout(this.idleTimer);
   this.idleTimer=setTimeout(()=>{
    if(this.pending||this.backgroundActive||[...new Set([...this.childOwners.values(),...(this.lastInput?[this.lastInput]:[])])].some(i=>i.hasRunningChildren?.()))this.scheduleIdle();
+   else if(this.contextTokens>=COMPACT_AT_TOKENS)this.compactThenStop();
    else void this.shutdown();
   },this.idleMs);this.idleTimer.unref();
  }
+ /** Compact a long conversation while nobody waits, then stop. Without this, Claude
+  *  compacts in the middle of the next reply (63 s for a 355K chat), and every cold
+  *  start re-reads the whole uncached context before its first token. */
+ private compactThenStop(){
+  let done!:()=>void;const promise=new Promise<void>(resolve=>{done=resolve;});
+  const timer=setTimeout(()=>this.endCompaction(true),COMPACT_TIMEOUT_MS);timer.unref?.();
+  this.compaction={done,promise,timer,waiters:0};
+  try{(this.proc.stdin as any).write(JSON.stringify({type:'user',message:{role:'user',content:'/compact'},session_id:this.context.providerSessionID,parent_tool_use_id:null,uuid:randomUUID()})+'\n');}
+  catch{this.endCompaction(true);}
+ }
+ private endCompaction(failed:boolean){
+  const c=this.compaction;if(!c)return;this.compaction=undefined;clearTimeout(c.timer);c.done();
+  // A message sent during compaction keeps the worker; otherwise it stops as usual.
+  if(failed||c.waiters===0)void this.shutdown();
+ }
+ /** Wait for idle compaction to finish. The caller then owns the worker (it stays up). */
+ async settle(){const c=this.compaction;if(!c)return;c.waiters++;await c.promise;}
  private terminate(){if(this.killed)return;killWorker(this.proc.pid);this.killed=true;this.proc.kill('SIGKILL');}
- private fail(error:Error){const pending=this.pending;this.pending=undefined;this.closed=true;clearTimeout(this.idleTimer);pending?.reject(error);this.terminate();}
+ private fail(error:Error){
+  const pending=this.pending,c=this.compaction;this.pending=undefined;this.compaction=undefined;this.closed=true;clearTimeout(this.idleTimer);
+  if(c){clearTimeout(c.timer);c.done();}
+  pending?.reject(error);this.terminate();
+ }
  async send(input:ChatRunInput){
   if(!this.alive)throw Error('The conversation worker stopped. Send a new message to resume.');
-  if(this.pending)throw Error('A turn is already running.');
+  if(this.pending||this.compaction)throw Error('A turn is already running.');
   if(input.signal.aborted)throw Error('Stopped');
   clearTimeout(this.idleTimer);
   const parser=new ChatClaudeOutput('coding');parser.initialized=this.initialized;
@@ -164,6 +205,9 @@ export class NativeClaudeRunner implements ChatRunner {
   if(!input.native||input.purpose!=='reply')throw Error('Native chat requires a conversation binding.');
   const key=input.native.id,signature=JSON.stringify({system:input.system,model:input.model,jobMcpURL:input.native.jobMcpURL});
   let worker=this.workers.get(key);
+  // A message that arrives during idle compaction waits for it, then uses the
+  // compacted worker (or a fresh one if compaction failed and stopped it).
+  await worker?.settle();
   if(worker&&(!worker.alive||worker.signature!==signature)){await worker.shutdown();this.workers.delete(key);worker=undefined;}
   if(!worker){worker=await ClaudeConversationWorker.start(input,this.executable,this.idleMs);this.workers.set(key,worker);}
   try{return await worker.send(input);}catch(error){await worker.shutdown();this.workers.delete(key);throw error;}

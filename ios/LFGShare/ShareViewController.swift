@@ -49,7 +49,7 @@ final class ShareViewController: UIViewController {
         Task {
             do {
                 let input = try await ShareInputLoader.load(items, spool: spool)
-                model.inputID = input.id; model.text = input.text; model.previewTitle = input.previewTitle; model.files = input.files; model.loadingInput = false
+                model.inputID = input.id; model.text = ShareDraft.typingLine(input.text); model.previewTitle = input.previewTitle; model.files = input.files; model.loadingInput = false
             } catch { model.inputError = error.localizedDescription; model.loadingInput = false }
             await model.refresh()
         }

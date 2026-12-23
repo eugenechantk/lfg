@@ -31,9 +31,18 @@ final class LiveActivityManager {
     /// A card cannot be started against an invalid channel id — Apple: "If the
     /// channel ID isn't a valid channel, the Live Activity fails to start" — so a
     /// stale-but-real id is worth far more than no id at all.
-    private static let channelDefaultsKey = "lfg.liveActivity.channelId"
+    ///
+    /// Keyed by APNs environment: channels exist per environment, and a card
+    /// started on the other environment's id dies at once. A build that cached
+    /// the production id under a wrong environment label recreated its card about
+    /// once a second, each time reporting a start that made the Worker broadcast,
+    /// until APNs rate-limited the channel for every phone (2026-11-14).
+    private static let channelDefaultsKey = "lfg.liveActivity.channelId.\(PushManager.apnsEnv)"
 
     private(set) var channelId: String? = UserDefaults.standard.string(forKey: channelDefaultsKey)
+        // Builds before the per-environment key were all TestFlight, so the old
+        // key is a production id.
+        ?? (PushManager.apnsEnv == "production" ? UserDefaults.standard.string(forKey: "lfg.liveActivity.channelId") : nil)
 
     /// The fleet aggregator (a Cloudflare Worker): the ONE publisher of the card,
     /// merging every host's sessions. The phone registers its push-to-start token,
@@ -65,16 +74,10 @@ final class LiveActivityManager {
         start()
     }
 
-    /// Same convention as `PushManager.apnsEnv`: Debug → APNs sandbox,
-    /// Release → production. The server treats anything ≠ "production" as
+    /// Same environment as alert pushes (`PushManager.apnsEnv`), read from the
+    /// signing entitlement. The server treats anything ≠ "production" as
     /// sandbox, so the exact string matters for release builds.
-    private var liveActivityEnv: String {
-        #if DEBUG
-        return "sandbox"
-        #else
-        return "production"
-        #endif
-    }
+    private var liveActivityEnv: String { PushManager.apnsEnv }
 
     private func start() {
         guard #available(iOS 17.2, *) else { return }

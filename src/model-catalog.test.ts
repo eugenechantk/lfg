@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BUNDLED_MODEL_CATALOG,
+  discoverCodexModels,
+  catalogEfforts,
   isSafeModelId,
   mergeWithBundledFallbacks,
   parseClaudeCatalog,
@@ -15,6 +17,29 @@ import {
 } from "./model-catalog.ts";
 
 describe("automatic CLI model catalog", () => {
+  it("preserves new CLI efforts without an app release, and rejects unsafe values", () => {
+    const parsed = parseCodexModelListOutput(JSON.stringify({ id: 2, result: { data: [{
+      model: "gpt-6.3-astra", isDefault: true,
+      supportedReasoningEfforts: ["high", "persistent", "future_mode", "persistent", "bad; effort", "--flag", "x".repeat(41)]
+        .map(reasoningEffort => ({ reasoningEffort })),
+    }] } }), "0.177.3");
+    expect(parsed?.efforts["gpt-6.3-astra"]).toEqual(["high", "persistent", "future_mode"]);
+    const saved = parseLastGoodCatalog(JSON.stringify({ codex: parsed }));
+    expect(saved.codex?.efforts).toEqual(parsed?.efforts);
+    expect(resolveModelCatalog({claude: null, codex: null}, saved).catalog.agents.codex.efforts).toEqual(parsed!.efforts);
+    const claude = parseClaudeCatalog(JSON.stringify({catalog: {config: {models: [{
+      id: "opus", section: "main", thinking: {effort_options: [{id: "future-mode"}]},
+    }]}}}), "future");
+    expect(claude?.efforts.opus).toEqual(["future-mode"]);
+  });
+
+  it("resolves Claude aliases and preserves explicit no-effort catalogs", () => {
+    const catalog = {version: null, defaultModel: "claude-opus-future", models: ["claude-opus-future", "claude-haiku-future"],
+      efforts: {"claude-opus-future": ["future-mode"], "claude-haiku-future": []}};
+    expect(catalogEfforts(catalog, "claude", "opus")).toEqual(["future-mode"]);
+    expect(catalogEfforts(catalog, "claude", "haiku")).toEqual([]);
+    expect(catalogEfforts(catalog, "claude", null)).toEqual(["future-mode"]);
+  });
   it("reads Claude Code's visible main catalog and account default", () => {
     const parsed = parseClaudeCatalog(JSON.stringify({
       version: 2,
@@ -55,7 +80,7 @@ describe("automatic CLI model catalog", () => {
           data: [
             {
               model: "gpt-6-astra", hidden: false, isDefault: true,
-              supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "ultra" }, { reasoningEffort: "bogus" }],
+              supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "ultra" }, { reasoningEffort: "bad effort" }],
             },
             { model: "gpt-6-sol", hidden: false, isDefault: false },
             { model: "gpt-hidden", hidden: true, isDefault: false },
@@ -154,7 +179,7 @@ describe("last successful discovery", () => {
         version: 7,
         defaultModel: "$(rm -rf /)",
         models: ["gpt-6.1-sol", "bad model", "gpt-6.1-sol"],
-        efforts: { "gpt-6.1-sol": ["high", "nonsense"], "bad model": ["low"] },
+        efforts: { "gpt-6.1-sol": ["high", "bad effort"], "bad model": ["low"] },
       },
       someFutureAgent: codex61,
     }))).toEqual({
@@ -184,4 +209,39 @@ it("uses the configured Codex model instead of the provider recommendation", () 
     { model: "provider-model", isDefault: true }, { model: "configured-model" },
   ] } });
   expect(parseCodexModelListOutput(output, "test", "configured-model")?.defaultModel).toBe("configured-model");
+});
+
+
+describe("installed Codex protocol discovery", () => {
+  function fixture(repeatCursor = false): string {
+    const dir = mkdtempSync(join(tmpdir(), "lfg-catalog-protocol-"));
+    const path = join(dir, "codex");
+    writeFileSync(path, `#!${process.execPath}
+if (process.argv.includes("--version")) { console.log("codex-cli 0.177.3"); process.exit(0); }
+for await (const line of console) {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") console.log(JSON.stringify({id: message.id, result: {}}));
+  if (message.method === "config/read") console.log(JSON.stringify({id: message.id, result: {config: {model: "gpt-6.3-astra"}}}));
+  if (message.method === "model/list") {
+    const next = message.params.cursor;
+    console.log(JSON.stringify({id: message.id, result: {
+      data: [{model: next ? "gpt-6.3-astra" : "gpt-6.1-sol", supportedReasoningEfforts: [{reasoningEffort: next ? "persistent" : "high"}]}],
+      nextCursor: next && !${repeatCursor} ? null : "second-page",
+    }}));
+  }
+}`, {mode: 0o755});
+    return path;
+  }
+
+  it("reads every model page and new efforts from the executable", async () => {
+    const catalog = await discoverCodexModels(undefined, {bin: fixture()});
+    expect(catalog?.models).toEqual(["gpt-6.1-sol", "gpt-6.3-astra"]);
+    expect(catalog?.defaultModel).toBe("gpt-6.3-astra");
+    expect(catalog?.efforts["gpt-6.3-astra"]).toEqual(["persistent"]);
+    expect(catalogEfforts(catalog!, "codex", "")).toEqual(["persistent"]);
+  });
+
+  it("fails discovery on repeated pagination cursors instead of caching a partial list", async () => {
+    expect(await discoverCodexModels(undefined, {bin: fixture(true)})).toBeNull();
+  });
 });

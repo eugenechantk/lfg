@@ -3,11 +3,22 @@ import Foundation
 /// Reasoning effort for a live session: the vocabulary both CLIs use and how
 /// the session menu names it. Mirrors the server's `src/session-effort.ts`.
 public enum SessionEffort {
-    /// Every level either CLI has shipped, lowest first. Anything else from a
-    /// host is dropped rather than offered.
+    /// A model or host change keeps a draft override only when still offered.
+    public static func reconciled(_ effort: String?, agent: AgentKind, model: String?, catalog: ModelCatalogResponse) -> String? {
+        guard let effort, isSafe(effort), catalog.efforts(for: agent, model: model).contains(effort) else { return nil }
+        return effort
+    }
+
+    /// Compatibility vocabulary only. Installed catalogs can add safe values.
     public static let known = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
 
     public static func isKnown(_ level: String) -> Bool { known.contains(level) }
+
+    public static func isSafe(_ level: String) -> Bool {
+        guard (1...40).contains(level.utf8.count), let first = level.utf8.first,
+              (97...122).contains(first) else { return false }
+        return level.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }
+    }
 
     /// What each CLI offers when the host can't say per model: Claude Code's
     /// `--effort` values, and the levels every current Codex model supports.

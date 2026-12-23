@@ -43,16 +43,27 @@ final class PushManager {
         self.store = store
     }
 
-    // A Debug build run from Xcode talks to the APNs sandbox; Release
-    // (TestFlight/App Store) talks to production. This must match the
-    // `aps-environment` entitlement baked into the build.
-    private var apnsEnv: String {
-        #if DEBUG
-        return "sandbox"
+    /// The APNs environment of this build's tokens. It must match the
+    /// `aps-environment` entitlement the build was signed with, so it is read
+    /// from that entitlement (`apnsEnvironment`), not guessed from Debug vs
+    /// Release: a Release build signed for development has sandbox tokens.
+    /// Simulators carry no profile and always use the sandbox.
+    static let apnsEnv: String = {
+        #if targetEnvironment(simulator)
+        let simulator = true
         #else
-        return "production"
+        let simulator = false
         #endif
-    }
+        #if DEBUG
+        let fallback = "sandbox"
+        #else
+        let fallback = "production"
+        #endif
+        if simulator { return "sandbox" }
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            .flatMap { try? Data(contentsOf: $0) }
+        return apnsEnvironment(provisioningProfile: profile, fallback: fallback)
+    }()
 
     /// Ask for permission if we haven't yet, and (if granted) kick off remote
     /// registration. Safe to call on every launch — it reads the current
@@ -144,7 +155,7 @@ final class PushManager {
         for host in settings.hosts where only?.contains(host.id) ?? true {
             guard let client = settings.client(for: host) else { continue }
             do {
-                let stored = try await client.registerPush(token: token, env: apnsEnv, owner: settings.defaultOwner,
+                let stored = try await client.registerPush(token: token, env: Self.apnsEnv, owner: settings.defaultOwner,
                                                            hiddenDirs: settings.hiddenDirs.paths)
                 anyOK = true
                 // An older host build said 200 and dropped the list; once it is

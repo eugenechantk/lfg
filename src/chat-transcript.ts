@@ -16,7 +16,10 @@ export function publicJobTranscript(messages:SessionMsg[]):SessionMsg[]{
 /** Provider output projected through the same normalizer as coding Sessions.
  * The user's request is owned by LFG; never expose the provider's JSON envelope. */
 export class ChatTranscript {
- messages:SessionMsg[]=[];
+ /** Rendered rows. Reading `messages` flushes any pending stream deltas first. */
+ private rows:SessionMsg[]=[];
+ get messages():SessionMsg[]{this.flush();return this.rows;}
+ private dirty=false;
  private children=new Map<string,{agent:SubagentSession;transcript:ChatTranscript}>();
  private serial=0;
  private active='';
@@ -41,11 +44,26 @@ export class ChatTranscript {
   for(const row of rows){
    // A provider can give the final snapshot a different event uuid. Tool ids
    // remain canonical, as do the assistant message/block ids below.
-   const i=this.messages.findIndex(m=>m.id===row.id || (row.kind==='tool_use'&&m.kind==='tool_use'&&row.toolUseId&&m.toolUseId===row.toolUseId));
-   if(i>=0)this.messages[i]={...row,id:this.messages[i]!.id};else this.messages.push(row);
+   const i=this.rows.findIndex(m=>m.id===row.id || (row.kind==='tool_use'&&m.kind==='tool_use'&&row.toolUseId&&m.toolUseId===row.toolUseId));
+   if(i>=0)this.rows[i]={...row,id:this.rows[i]!.id};else this.rows.push(row);
   }
  }
+ /** Render deltas received since the last render. A stream delta only updates the
+  * in-progress blocks; the full JSON round-trip through the normalizer runs here, at
+  * most once per read, not once per token (it was per token before 2026-12-09, which
+  * made a long reply or a large Write tool input quadratic on the server thread). */
+ flush(){
+  this.renderPending();
+  for(const child of this.children.values())child.transcript.flush();
+ }
+ /** Render the in-progress message if deltas arrived; call before replacing its blocks. */
+ private renderPending(){
+  if(!this.dirty)return;
+  for(const [index,json] of this.inputJSON){const block=this.blocks[index];if(block)try{block.input=JSON.parse(json);}catch{}}
+  this.render();
+ }
  private render(){
+  this.dirty=false;
   const content=this.blocks.map(b=>b??{type:'text',text:''});
   this.upsert(normalizeLineMessages(JSON.stringify({type:'assistant',uuid:this.active,timestamp:new Date(this.now()).toISOString(),message:{role:'assistant',content}})));
  }
@@ -77,25 +95,26 @@ export class ChatTranscript {
   if(event.type==='stream_event'){
    const e=event.event;if(!e)return;
    if(e.type==='message_start'){
+    this.renderPending();
     this.active=`${this.namespace}:${e.message?.id??++this.serial}`;this.blocks=[];this.inputJSON.clear();this.committed=false;return;
    }
    if(e.type==='content_block_start'||e.type==='content_block_delta'){
-    if(!this.active||this.committed){this.active=`${this.namespace}:${++this.serial}`;this.blocks=[];this.inputJSON.clear();this.committed=false;}
+    if(!this.active||this.committed){this.renderPending();this.active=`${this.namespace}:${++this.serial}`;this.blocks=[];this.inputJSON.clear();this.committed=false;}
     const index=Number.isSafeInteger(e.index)&&e.index>=0?e.index:0;if(index>200)return;
     if(e.type==='content_block_start')this.blocks[index]={...e.content_block};
     else if(e.delta?.type==='text_delta'){
      const block=this.blocks[index]??{type:'text',text:''};block.text=(block.text??'')+(e.delta.text??'');this.blocks[index]=block;
     }else if(e.delta?.type==='input_json_delta'){
-     const json=(this.inputJSON.get(index)??'')+(e.delta.partial_json??'');this.inputJSON.set(index,json);
-     try{if(this.blocks[index])this.blocks[index].input=JSON.parse(json);}catch{}
+     this.inputJSON.set(index,(this.inputJSON.get(index)??'')+(e.delta.partial_json??''));
     }
-    this.render();return;
+    this.dirty=true;return;
    }
    return;
   }
   if(event.type==='assistant'&&Array.isArray(event.message?.content)){
    const key=event.message.id?`${this.namespace}:${event.message.id}`:(!this.committed&&this.active?this.active:`${this.namespace}:${event.uuid??++this.serial}`);
-   this.active=key;this.blocks=event.message.content;this.render();this.committed=true;
+   if(key!==this.active)this.renderPending();
+   this.active=key;this.blocks=event.message.content;this.inputJSON.clear();this.render();this.committed=true;
    for(const block of this.blocks)if(block.type==='tool_use'&&block.name==='Agent'&&typeof block.id==='string'){
     const child=this.child(block.id,block.input?.description??'Child agent',block.input?.subagent_type??'Agent');
     child.agent.description=block.input?.description??child.agent.description;
@@ -115,7 +134,7 @@ export class ChatTranscript {
    return;
   }
   if(event.type==='result'&&event.subtype==='success'&&typeof event.result==='string'&&event.result.trim()){
-   const last=this.messages.findLast(m=>m.role==='assistant'&&m.kind==='text');
+   this.flush();const last=this.rows.findLast(m=>m.role==='assistant'&&m.kind==='text');
    if(last?.text!==event.result)this.upsert([{id:`${this.namespace}:final`,role:'assistant',kind:'text',text:event.result,ts:this.now()}]);
   }
  }

@@ -23,7 +23,7 @@ import { effortSwitchBlocker, launchFlag, validateEffortForAgent } from "../sess
 import { panePromptSuppressed } from "../pane-drive.ts";
 import { hostInfo } from "../hostinfo.ts";
 import { accountUsage, claudeAccountUsage } from "../account-usage.ts";
-import { currentModelCatalog, configuredCodexModel, isSafeModelId } from "../model-catalog.ts";
+import { currentModelCatalog, configuredCodexModel, isSafeModelId, catalogEfforts } from "../model-catalog.ts";
 import { claudeModelSwitchBlocker } from "../claude-model-switch.ts";
 import { Journal } from "../journal.ts";
 import { journalEventStream } from "../events-stream.ts";
@@ -76,7 +76,8 @@ import {
   setSessionTitle,
   seedForkSessionTitle,
   sessionIdForPid,
-  pendingToolPrompt,
+  pendingToolQuestions,
+  questionOnScreen,
   pendingToolUse,
   lastUserPromptText,
   listResumable,
@@ -135,7 +136,7 @@ import { assignUser, userRoster } from "../users.ts";
 import { acquireLease, ensureLease, foreignFresh, releaseLease } from "../leases.ts";
 import { noteRunningHere } from "../ran-here.ts";
 import { aggregatorConfig, aggregatorRequest } from "../push/fleet-slice.ts";
-import { registerDevice, unregisterDevice, deviceCount, listDevices } from "../push/store.ts";
+import { registerDevice, unregisterDevice, deviceCount, listDevices, pruneStaleDevices } from "../push/store.ts";
 import { upsertLiveActivityToken } from "../push/liveactivity-store.ts";
 import { ensureBroadcastChannel } from "../push/broadcast.ts";
 import { apnsConfigFromEnv, sendApns } from "../push/apns.ts";
@@ -1206,8 +1207,18 @@ export async function resolveSessionPrompt(
   // banner and error row explain the wait; it isn't an unanswered selector.
   if (claudePaneNotice(pane)) return null;
   if (tp) {
-    const pending = await pendingToolPrompt(tp);
-    if (pending) return { ...pending, kind: "question" };
+    const questions = await pendingToolQuestions(tp);
+    if (questions) {
+      // A multi-question call shows one question at a time: return the one on
+      // the pane, or fall through to the pane scrape on Claude's review step.
+      const screen = questions.length > 1 && pane ? parsePrompt(pane) : null;
+      const pending = questionOnScreen(questions, screen && {
+        question: screen.question,
+        step: screen.step,
+        review: !!screen.detail && /^Review your answers$/i.test(screen.question),
+      });
+      if (pending) return { ...pending, kind: "question" };
+    }
   }
   if (pane) {
     // Pass the last user turn so the pane scraper can tell a scrolled-off assistant
@@ -1351,6 +1362,13 @@ export async function cmdServe(options: {
   await chats.ready;
   const chatJobs=new ChatJobs(taskStore,chats,{scheduler:scheduledTasks,migrateFrom:join(PATHS.data,'chat-jobs.json'),push:{devices:listDevices,hostId:()=>hostInfo().hostId,retire:unregisterDevice,send:async(device,payload)=>{if(!pushWatcherEnabled(PORT))return {ok:false,status:503,reason:'Push delivery is disabled for this host port.'};const cfg=apnsConfigFromEnv();return cfg?sendApns(device,payload,cfg):{ok:false,status:503,reason:'Push is not configured on this host.'};}}});
   await chatJobs.ready;
+  // Every alert goes to every stored token; dev and simulator builds leave dead ones
+  // behind. Prune tokens unseen for 60 days at start-up and every 6 hours.
+  if (pushWatcherEnabled(PORT)) {
+    const pruneDevices = () => { void pruneStaleDevices().then(n => { if (n) console.log(`[push] pruned ${n} device token(s) not seen for 60 days`); }).catch(() => {}); };
+    pruneDevices();
+    setInterval(pruneDevices, 6 * 3600_000).unref?.();
+  }
   const jobAPI=chatJobRoutes(chatJobs,taskRoutes,chats);
   const stopChats = () => { void scheduledTasks.close().then(()=>chats.close()).finally(() => process.exit(0)); };
   process.once("SIGTERM", stopChats);
@@ -2551,6 +2569,7 @@ export async function cmdServe(options: {
           user?: string;
           voice?: boolean;
           model?: string;
+          effort?: unknown;
           agent?: "claude" | "codex";
           parentSessionId?: unknown;
           sessionId?: string;
@@ -2569,6 +2588,13 @@ export async function cmdServe(options: {
         const model = typeof body?.model === "string" ? body.model.trim() || undefined : undefined;
         const modelError = validateModelForAgent(agent, model);
         if (modelError) return err(400, modelError);
+        if (body?.effort != null && typeof body.effort !== "string") return err(400, "effort must be a string");
+        const effort = typeof body?.effort === "string" ? body.effort.trim() || undefined : undefined;
+        if (effort) {
+          const catalog = (await currentModelCatalog()).agents[agent];
+          const effortError = validateEffortForAgent(agent, effort, catalogEfforts(catalog, agent, model));
+          if (effortError) return err(400, effortError);
+        }
         let handoff: Awaited<ReturnType<typeof prepareHandoff>> | undefined;
         if (isHandoff) {
           const sourceId = typeof body?.sessionId === "string" ? body.sessionId.trim() : "";
@@ -2628,8 +2654,8 @@ export async function cmdServe(options: {
         const spawnStartedAt = Date.now();
         const r =
           agent === "codex"
-            ? spawnManagedCodexSession({ name: tmuxName, cwd, prompt, model, systemPrompt })
-            : spawnManagedSession({ name: tmuxName, cwd, prompt, model, systemPrompt });
+            ? spawnManagedCodexSession({ name: tmuxName, cwd, prompt, model, effort, systemPrompt })
+            : spawnManagedSession({ name: tmuxName, cwd, prompt, model, effort, systemPrompt });
         if (!r.ok) return err(502, r.error || "failed to start session");
         addManaged({
           tmuxName,
@@ -2881,7 +2907,8 @@ export async function cmdServe(options: {
           if (!sess) return err(404, "session not found");
           if (sess.agent !== "claude" && sess.agent !== "codex")
             return err(409, "effort change requires a Claude Code or Codex session");
-          const effortError = validateEffortForAgent(sess.agent, effort);
+          const catalog = (await currentModelCatalog()).agents[sess.agent];
+          const effortError = validateEffortForAgent(sess.agent, effort, catalogEfforts(catalog, sess.agent, sess.model));
           if (effortError) return err(400, effortError);
           if (!sess.tmuxTarget)
             return err(409, "session is not in a tmux pane — cannot change effort");

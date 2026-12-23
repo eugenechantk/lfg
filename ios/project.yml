@@ -32,6 +32,7 @@ targets:
       - path: Shared
       - path: ShareSupport
       - path: ../shared/ScheduledTasksView.swift
+      - path: ../shared/ModelEffortMenu.swift
       # A2 task views shared with the Mac app (desktop/build.sh compiles the same folder).
       - path: ../shared/Message
       - path: ../shared/Tasks

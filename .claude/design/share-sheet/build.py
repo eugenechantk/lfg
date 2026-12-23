@@ -380,7 +380,7 @@ NOTES = {
     "shTitleKinds": {"x": 0, "y": V2 - 300, "kind": "title1", "maxW": 1800, "page": PAGE["id"],
                      "text": "What you can share"},
     "shTitleAfter": {"x": 0, "y": AFTER - 300, "kind": "title1", "maxW": 2740, "page": PAGE["id"],
-                     "text": "After Send: it says what happened, then closes itself"},
+                     "text": "After Send: a sent share closes the sheet at once; only a queued one shows a note"},
     "shTitleOld": {"x": 0, "y": A1 - 300, "kind": "title1", "maxW": 2270, "page": PAGE["id"],
                    "text": "First draft A (superseded): compose first"},
     "shTitleOldKinds": {"x": 0, "y": A2 - 300, "kind": "title1", "maxW": 1330, "page": PAGE["id"],
@@ -399,7 +399,8 @@ NOTES = {
         "Choosing a session raises the panel: the preview, the text field, who gets it and what Send will "
         "do, then Send. The panel is its own lighter surface (#48484A over #2C2C2E cards on the #1C1C1E list), "
         "and the text field drops back to the list colour with a visible border, as in the reference (Nov 5).\n\n"
-        "The text field is exactly what is sent. It starts with the link; you type around it. Attachments "
+        "The text field is exactly what is sent. It starts with the link and an empty line under it, so "
+        "typing starts on its own line (Nov 6). Attachments "
         "are the one addition: they upload to the session's host when you send, and their paths go in after "
         "the text, as the paperclip does today.\n\n"
         "In the session (last two boards): a working session holds it in the soft strip until its turn "
@@ -417,8 +418,9 @@ NOTES = {
         "4. THE CHECK IS BLUE, not the reference's green: blue is the S2 accent for send.\n\n"
         "5. NEW SESSION IS THE PINNED ROW, like the reference's “My status”. Its ••• is the one button in a "
         "row anywhere in LFG; it is there because a new session has settings and a session does not.\n\n"
-        "6. AFTER SEND it shows what happened for about 2 seconds, then closes (row 3). The reference app "
-        "just closes; ours says when a message will wait or was queued."
+        "6. AFTER SEND the sheet closes at once, like the reference (Nov 6). Only a share that could not "
+        "send yet (busy chat, offline host) shows its Queued note for about 2 seconds. The row-3 boards "
+        "for sent states are kept as history."
     )},
     "shEntry": {"x": SX, "y": 1440, "w": 460, "fill": "pink", "page": PAGE["id"], "text": (
         "Two ways in (first board)\n\n"

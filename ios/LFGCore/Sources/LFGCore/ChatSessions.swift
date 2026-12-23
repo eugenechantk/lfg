@@ -150,8 +150,8 @@ public struct ChatSessionsClient: Sendable {
         }
         return data
     }
-    public func models() async throws -> ModelCatalogResponse {
-        try JSONDecoder().decode(ModelCatalogResponse.self, from: await resource("/api/models"))
+    public func models(refresh: Bool = true) async throws -> ModelCatalogResponse {
+        try JSONDecoder().decode(ModelCatalogResponse.self, from: await resource(refresh ? "/api/models?refresh=1" : "/api/models"))
     }
     public func listing() async throws -> ChatSessionListing { try JSONDecoder().decode(ChatSessionListing.self, from: await data("/chats", timeout: 8)) }
     public func list() async throws -> [ChatSessionRecord] { try await listing().sessions }

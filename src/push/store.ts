@@ -82,6 +82,19 @@ export async function unregisterDevice(token: string): Promise<void> {
   if (next.length !== list.length) await writeDevices(next);
 }
 
+/** A token whose app has not registered for this long is treated as gone. Apps
+ *  re-register on every launch, so a pruned device comes back when it opens. 169
+ *  stored tokens (164 from dev and simulator builds) once made each alert take ~40 s. */
+export const STALE_DEVICE_MS = 60 * 86_400_000;
+
+/** Drop devices not seen for `maxAgeMs`. Returns how many were removed. */
+export async function pruneStaleDevices(maxAgeMs = STALE_DEVICE_MS, now = Date.now()): Promise<number> {
+  const list = await listDevices();
+  const next = list.filter((d) => !(now - (d.lastSeenAt ?? d.createdAt ?? 0) > maxAgeMs));
+  if (next.length !== list.length) await writeDevices(next);
+  return list.length - next.length;
+}
+
 export async function deviceCount(): Promise<number> {
   return (await listDevices()).length;
 }

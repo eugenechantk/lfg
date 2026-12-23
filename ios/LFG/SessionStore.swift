@@ -4939,6 +4939,7 @@ import LFGCore
             title: String(firstLine.prefix(60)),
             agent: req.agent ?? "claude",
             model: req.model,
+            effort: req.effort,
             cwd: req.cwd,
             status: "ok",
             assignedUser: req.user,

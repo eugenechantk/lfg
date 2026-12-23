@@ -28,7 +28,11 @@ export function chatJobRoutes(jobs:ChatJobs,canonical?: (req:Request)=>Promise<R
    const origin=req.headers.get('origin');if(req.method!=='GET'&&origin&&origin!==u.origin)throw new ChatError('Cross-origin request refused.',403);
    const mcp=u.pathname.match(/^\/api\/(?:chat-jobs|scheduled-tasks)\/mcp\/(chat-[a-f0-9-]{36})$/);
    if(mcp){
-    const chatId=mcp[1]!;await jobs.list(chatId);if(chats)await chats.detail(chatId);
+    // Every new chat worker runs this handshake (initialize, tools/list) before its
+    // first turn, so it must stay cheap: check only that the chat exists. Tools load
+    // their own data when called. Loading the job list and chat history here cost
+    // 0.4-0.8 s per request, 2-13 s per worker start (2026-12-09 diagnosis).
+    const chatId=mcp[1]!;await jobs.ready;if(chats)await chats.assertExists(chatId);
     let tools=chatJobTools(jobs,chatId);
     if(u.pathname.startsWith('/api/scheduled-tasks/')){
      if(!canonical)throw new TaskError('Scheduled task tools are unavailable on this host.',503);

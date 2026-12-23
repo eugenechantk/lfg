@@ -7740,6 +7740,7 @@ struct LFGSessionsApp: App {
         _store = StateObject(wrappedValue: sessionStore)
         CloudflareCredentialCLI.runIfRequested()
         DesktopFeatureTestCLI.runIfRequested()
+        MacMarkdownTestCLI.runIfRequested()
         DesktopStatusSyncProbeCLI.runIfRequested()
         HiddenDirsProbeCLI.runIfRequested()
         SearchProbeCLI.runIfRequested()

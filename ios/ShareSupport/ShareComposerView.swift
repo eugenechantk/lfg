@@ -52,9 +52,12 @@ struct ShareComposerView: View {
             .task(id: model.query) { await model.searchHistory() }
             .interactiveDismissDisabled(model.sending)
             .task(id: completionToken) {
-                guard completionToken != nil else { return }
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                guard !Task.isCancelled else { return }
+                guard let job = model.delivery, completionToken != nil else { return }
+                // Sent: close at once, nothing to read. Queued: leave its note up briefly.
+                if job.status == .queued {
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                }
                 onClose()
             }
             .animation(.easeInOut(duration: 0.18), value: model.selectedID)
@@ -265,9 +268,6 @@ struct ShareComposerView: View {
 
     @ViewBuilder private func deliveryStatus(_ job: ShareJob) -> some View {
         switch job.status {
-        case .sent:
-            Label(model.confirmation, systemImage: "checkmark.circle.fill")
-                .font(.subheadline).foregroundStyle(.green).accessibilityIdentifier("share_sent")
         case .queued:
             Label(job.waitsForTurn == true ? "Queued. LFG sends it after this chat’s current turn." :
                     "Saved on this device. Open LFG to send when \(job.host.label) is back.", systemImage: "clock")

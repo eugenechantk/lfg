@@ -345,22 +345,22 @@ def board_search():
 
 
 def board_selected():
-    return v2_board("Share v2 · a session chosen: the panel comes up", sel="fork")
+    return v2_board("Share v2 · a session chosen: the panel comes up", sel="fork", draft=PAGE_URL + "\n")
 
 
 def board_typing():
     return v2_board("Share v2 · editing the text", sel="fork", kbd="message",
-                    draft=MESSAGE + "\n" + PAGE_URL)
+                    draft=PAGE_URL + "\n" + MESSAGE)
 
 
 def board_new():
     return v2_board("Share v2 · New session chosen, options open", sel="new", menu=True,
-                    draft="read this and plan the LFG share sheet with it\n" + PAGE_URL)
+                    draft=PAGE_URL + "\nread this and plan the LFG share sheet with it")
 
 
 def board_quote():
     return v2_board("Share v2 · selected text", sel="fork", preview=prev_quote(),
-                    draft="this is the rule for the fork sheet:\n“" + QUOTE + "”\n" + PAGE_URL)
+                    draft="“" + QUOTE + "”\n" + PAGE_URL + "\nthis is the rule for the fork sheet")
 
 
 def board_images():
@@ -380,7 +380,7 @@ def board_failed():
         <span style="flex: 1 1 auto; color: [[RED]]; font-weight: 600;">Not sent</span>
         <span style="color: #8E8E93;">Your text is still here</span>
       </div>""", RED=RED)
-    return v2_board("Share v2 · not sent", sel="fork", banner=banner, draft=MESSAGE + "\n" + PAGE_URL)
+    return v2_board("Share v2 · not sent", sel="fork", banner=banner, draft=PAGE_URL + "\n" + MESSAGE)
 
 
 # ---------------------------------------------- how it looks in the session --
@@ -437,7 +437,7 @@ def board_landed_waiting():
     <svg style="flex: 0 0 13px;" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#48484A" stroke-width="3"></circle><path d="M12 3a9 9 0 0 1 9 9" stroke="#A1A1A6" stroke-width="3" stroke-linecap="round"></path></svg>
     <span style="flex: 1 1 auto; min-width: 0; font-size: 13px; color: #A1A1A6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">[[TEXT]]</span>
     <svg style="flex: 0 0 16px;" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8E8E93" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="8" cy="12" r="0.9" fill="#8E8E93"></circle><circle cx="12" cy="12" r="0.9" fill="#8E8E93"></circle><circle cx="16" cy="12" r="0.9" fill="#8E8E93"></circle></svg>
-  </a>""", TEXT=MESSAGE + " " + PAGE_URL)
+  </a>""", TEXT=PAGE_URL + " " + MESSAGE)
     run = (f'<div style="display: flex; align-items: center; gap: 8px; padding: 2px 0; color: {GREY};">'
            f'{svg("search", 17, "currentColor")}<span style="flex: 1 1 auto; font-size: 15px;">Read 3 files</span>'
            f'{svg("chev_r", 12, DIM, 2.8)}</div>')
@@ -449,7 +449,7 @@ def board_landed_waiting():
 def board_landed():
     """The turn has taken it: a plain user bubble, exactly the text that was in the field."""
     bubble = T("""
-    <div style="align-self: flex-end; max-width: 300px; background: [[BUB]]; color: [[INK]]; border-radius: 20px; padding: 9px 14px; font-size: 17px; line-height: 22px;">[[MSG]]<br><span style="text-decoration: underline; word-break: break-all;">[[URL]]</span></div>""",
+    <div style="align-self: flex-end; max-width: 300px; background: [[BUB]]; color: [[INK]]; border-radius: 20px; padding: 9px 14px; font-size: 17px; line-height: 22px;"><span style="text-decoration: underline; word-break: break-all;">[[URL]]</span><br>[[MSG]]</div>""",
                BUB=BUBBLE, INK=BUBBLE_INK, MSG=MESSAGE, URL=PAGE_URL)
     fetched = (f'<div style="display: flex; align-items: center; gap: 8px; padding: 2px 0; color: {GREY};">'
                f'{svg("globe", 17, "currentColor")}<span style="flex: 1 1 auto; font-size: 15px;">Fetched developer.apple.com</span>'

@@ -97,6 +97,7 @@ struct SessionSheet: View {
         .presentationDragIndicator(.hidden)
         .presentationBackground(S2.surface)
         .presentationCornerRadius(38)
+        .task(id: sid) { await store.loadModelCatalog(forSession: sid) }
         .task(id: messages.count) {
             let snapshot = messages
             let resources = await Task.detached { TranscriptResourceIndex.collect(from: snapshot) }.value

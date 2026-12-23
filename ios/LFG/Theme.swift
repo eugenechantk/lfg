@@ -271,9 +271,21 @@ struct GlassChromeContainer<Content: View>: View {
 extension View {
     /// Attach list controls to the scrolling surface so content reaches the
     /// glass, and draw `ChromeFade` at both edges in place of the system effect.
+    ///
+    /// In the iPad sidebar the footer is a `safeAreaInset`, not a
+    /// `safeAreaBar`: there iOS 26.3 drew a bar's content 50-200pt right of
+    /// where it laid it out, by more after every sidebar toggle, and taps hit
+    /// neither place — the dock sat half off the sidebar and stopped working
+    /// (2026-11-09). It only escaped notice while the dock was wider than the
+    /// sidebar. Rows scroll beneath an inset the same way.
     @ViewBuilder
-    func listScrollChrome(footer: AnyView?) -> some View {
-        if #available(iOS 26.0, *) {
+    func listScrollChrome(footer: AnyView?, inSidebar: Bool = false) -> some View {
+        if #available(iOS 26.0, *), inSidebar {
+            self
+                .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+                .overlay { ListChromeFades() }
+                .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        } else if #available(iOS 26.0, *) {
             self
                 .scrollEdgeEffectHidden(true, for: [.top, .bottom])
                 .overlay { ListChromeFades() }

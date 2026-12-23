@@ -1,3 +1,4 @@
+import { isEffortLevel } from "./session-effort.ts";
 import { join } from "node:path";
 import { TaskError, TaskScheduler, TaskStore, taskAction, activeRun, effectiveSchedule, finiteSchedule, lastOccurrence, nextOccurrences, validateSchedule, type TaskInput, type TaskRun, type RunSnapshot, type ScheduledTask, type TaskSchedule } from "./scheduled-tasks.ts";
 import {randomUUID} from 'node:crypto';
@@ -59,7 +60,7 @@ export function taskRuntime(store: TaskStore, call: TaskApiCall, now = () => Dat
           : `Occurrence ${run.occurrence ?? Math.floor((run.scheduledFor - Date.parse(effectiveSchedule(task).at!)) / (task.schedule.everyMinutes! * 60_000)) + 1} of ${task.schedule.occurrences}.${run.retryOfRunId ? " Retry of the same occurrence; no additional scheduled occurrence is consumed." : ""}`)
           + " The host manages this finite repeat. Do not create, re-arm, or modify this task's schedule.\n\n"
         : "";
-      const result = await call("/api/sessions/new", { cwd: task.cwd, agent: task.agent, model: task.model,
+      const result = await call("/api/sessions/new", { cwd: task.cwd, agent: task.agent, model: task.model, effort: task.effort,
         systemPrompt: scheduledTaskSystemPrompt(run.id),
         prompt: `Scheduled task: ${task.name}\nRun ID: ${run.id}\nScheduled for: ${new Date(run.scheduledFor).toISOString()}\n\n${repeatNote}Carry out these saved instructions. This is one execution; do not create another schedule. Follow the project's existing permissions and report the outcome.\n\n${task.prompt}` });
       return result;
@@ -68,6 +69,9 @@ export function taskRuntime(store: TaskStore, call: TaskApiCall, now = () => Dat
       const { sessions } = await call("/api/sessions");
       const session = sessions?.find((s: any) => s.sessionId === run.sessionId);
       if (session?.prompt) return { state: "needs_input" };
+      // Background shells leave the session's turn idle, but scheduled work is
+      // still in flight. Wait before grading it or accepting an outcome review.
+      if (session?.runningBackgroundProcessCount > 0) return { state: "working" };
       if (session?.status === "blocked") return { state: "failed", error: session.statusDetail ?? "The agent reported an error." };
       if (session?.busy) return { state: "working" };
       // The process can exit after writing a verdict. Its transcript still owns
@@ -91,16 +95,16 @@ export function taskRuntime(store: TaskStore, call: TaskApiCall, now = () => Dat
   }, now);
 }
 
-export function taskAuthoringPrompt(options: { prompt: string; cwd: string; agent: string; model?: string; timezone: string; port: number; root: string }) {
+export function taskAuthoringPrompt(options: { prompt: string; cwd: string; agent: string; model?: string; effort?: string; timezone: string; port: number; root: string }) {
   const tool = `${JSON.stringify(process.execPath)} ${JSON.stringify(join(options.root, "scripts/lfg-task-tool.ts"))}`;
   return `Help the user create an LFG scheduled task through a short conversation. Do not execute the proposed task now. This is task configuration, not project development: do not edit project files, create workflow logs, pull, commit, or push. Only use the task API and any read-only checks needed to clarify the schedule.
-Current time: ${new Date().toISOString()}. Default timezone: ${options.timezone}. This host's default directory: ${options.cwd}. Execution agent: ${options.agent}. Default execution model: ${options.model || "agent default"}.
+Current time: ${new Date().toISOString()}. Default timezone: ${options.timezone}. This host's default directory: ${options.cwd}. Execution agent: ${options.agent}. Default execution model: ${options.model || "agent default"}. Default execution effort: ${options.effort || "agent default"}. Preserve this effort in the saved task unless the user changes it.
 The setup session's directory is only a default. The user may choose a different existing directory on this host for the task. Save that directory as cwd; every scheduled run will start there. Do not move the setup session or restrict tasks to the inbox.
 Clarify only missing details about the work, timing, repository, or agent. Distinguish one-time (including relative delays), finite repeats, ongoing intervals, and cron. Use ordinary conversational questions, not interactive question tools, so this chat can answer in text.
 Once the user has supplied or confirmed the details, save through the scheduled task tool. Never claim a schedule exists before the tool succeeds. Summarize the exact local time, timezone, host directory, and recurrence. Each run will be a separate LFG session. The host must be awake; missed runs coalesce into one catch-up run.
 Use the local CLI below to save on the exact host selected by the user. Do not use a remote MCP connection unless its host matches this host:
 LFG_TASK_BASE=http://127.0.0.1:${options.port} ${tool} create <<'LFG_TASK_JSON'
-{"name":"Task name","prompt":"Instructions for each execution","cwd":${JSON.stringify(options.cwd)},"agent":${JSON.stringify(options.agent)},${options.model ? `"model":${JSON.stringify(options.model)},` : ""}"schedule":{"kind":"once","at":"ISO timestamp with offset","timezone":${JSON.stringify(options.timezone)}}}
+{"name":"Task name","prompt":"Instructions for each execution","cwd":${JSON.stringify(options.cwd)},"agent":${JSON.stringify(options.agent)},${options.model ? `"model":${JSON.stringify(options.model)},` : ""}${options.effort ? `"effort":${JSON.stringify(options.effort)},` : ""}"schedule":{"kind":"once","at":"ISO timestamp with offset","timezone":${JSON.stringify(options.timezone)}}}
 LFG_TASK_JSON
 For a finite repeat use {"kind":"repeat","at":"ISO first start with offset","everyMinutes":1440,"occurrences":3,"timezone":"Asia/Hong_Kong"}. This means 3 planned occurrences, including the first, one elapsed day apart. The host advances and stops the schedule; missed slots coalesce without extending its end. Do not ask the execution agent to reschedule itself. For ongoing intervals use {"kind":"interval","everyMinutes":60,"at":"ISO start with offset","timezone":"Asia/Hong_Kong"} (runs keep an exact gap from at); for cron use {"kind":"cron","expression":"0 9 * * 1-5","timezone":"Asia/Hong_Kong"}. To end a cron schedule add "maxRuns":10 (scheduled runs) or "endsAt":"ISO time with offset"; an interval takes "endsAt" too. The CLI also supports list, update TASK_ID (JSON on stdin), and runs TASK_ID. Validate all tool results. Do not create OS cron jobs or provider-native schedules.
 The user's request follows:
@@ -139,8 +143,10 @@ export function scheduledTaskRoutes(store: TaskStore, scheduler: TaskScheduler, 
         if (input.prompt.length > 50_000) throw new TaskError("The task request is too long.");
         const agent = input.agent === "codex" ? "codex" : "claude";
         const cwd = input.cwd || context.defaultCwd;
-        const prompt = taskAuthoringPrompt({ prompt: input.prompt, cwd, agent, model: input.model || undefined, timezone: input.timezone || "Asia/Hong_Kong", ...context });
-        return reply(await call("/api/sessions/new", { cwd, agent, model: input.model || undefined, user: input.user || undefined, prompt }));
+        const effort = typeof input.effort === "string" ? input.effort.trim() || undefined : undefined;
+        if (input.effort != null && (typeof input.effort !== "string" || (effort && !isEffortLevel(effort)))) throw new TaskError("Invalid effort level.");
+        const prompt = taskAuthoringPrompt({ prompt: input.prompt, cwd, agent, model: input.model || undefined, effort, timezone: input.timezone || "Asia/Hong_Kong", ...context });
+        return reply(await call("/api/sessions/new", { cwd, agent, model: input.model || undefined, effort, user: input.user || undefined, prompt }));
       }
       if (path === base) {
         if (req.method === "GET") {
@@ -211,9 +217,10 @@ export function scheduledTaskRoutes(store: TaskStore, scheduler: TaskScheduler, 
         }
         // Reuse only a chat launched with the task's current settings. Older
         // chats were always Claude; missing metadata must not preserve that.
-        const config = { agent: task.agent, model: task.model ?? undefined };
+        const config = { agent: task.agent, model: task.model ?? undefined, effort: task.effort ?? undefined };
         if (task.editSessionId && task.editSessionConfig?.agent === config.agent
-          && (task.editSessionConfig?.model ?? undefined) === config.model) {
+          && (task.editSessionConfig?.model ?? undefined) === config.model
+          && (task.editSessionConfig?.effort ?? undefined) === config.effort) {
           const { sessions } = await call("/api/sessions").catch(() => ({ sessions: [] }));
           if ((sessions ?? []).some((x: any) => x.sessionId === task.editSessionId && !x.closed)) {
             await call(`/api/sessions/${task.editSessionId}/send`, { text: request });

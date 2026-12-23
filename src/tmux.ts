@@ -202,6 +202,11 @@ export function codexCandidatePaths(env: NodeJS.ProcessEnv = process.env): strin
   const home = env.HOME ?? homedir();
   const dirs = [
     ...(env.PATH ?? "").split(":").filter(Boolean),
+    // launchd does not inherit the interactive shell's pnpm PATH. A CLI
+    // upgrade there must still outrank an older Bun/Homebrew installation.
+    ...(env.PNPM_HOME ? [env.PNPM_HOME] : []),
+    `${home}/Library/pnpm`,
+    `${env.XDG_DATA_HOME ?? `${home}/.local/share`}/pnpm`,
     `${home}/.bun/bin`,
     `${home}/.local/bin`,
     "/usr/local/bin",
@@ -640,6 +645,7 @@ type ManagedSessionOptions = {
   prompt?: string;
   systemPrompt?: string;
   model?: string;
+  effort?: string;
   resume?: string;
   fork?: boolean;
 };
@@ -655,6 +661,7 @@ function managedSessionLaunch(opts: ManagedSessionOptions): TmuxLaunch {
   }
   // No override means the CLI owns model resolution, including project settings.
   if (opts.model) argv.push("--model", opts.model);
+  if (opts.effort) argv.push("--effort", opts.effort);
   if (opts.systemPrompt) argv.push("--append-system-prompt", opts.systemPrompt);
   // `--` terminates option parsing so the variadic --add-dir can't swallow the
   // positional prompt as a second directory (which strands the new session at
@@ -673,6 +680,7 @@ export function spawnManagedSession(opts: {
   prompt?: string;
   systemPrompt?: string;
   model?: string;
+  effort?: string;
   // When set, resume the on-disk transcript with this sessionId (`claude
   // --resume <id>`) instead of starting a fresh conversation — the way lfg
   // brings a closed/dead session back after the box (and its tmux server +
@@ -743,6 +751,7 @@ type ManagedCodexSessionOptions = {
   prompt?: string;
   systemPrompt?: string;
   model?: string;
+  effort?: string;
   resume?: string;
   fork?: boolean;
 };
@@ -779,6 +788,7 @@ function managedCodexSessionLaunch(opts: ManagedCodexSessionOptions): TmuxLaunch
     "--add-dir",
     reposRoot(),
   ];
+  if (opts.effort) argv.push("-c", `model_reasoning_effort=${JSON.stringify(opts.effort)}`);
   if (opts.systemPrompt) argv.push("-c", `developer_instructions=${JSON.stringify(opts.systemPrompt)}`);
   if (opts.model && !(opts.resume && !opts.fork)) argv.push("--model", opts.model);
   if (opts.resume && opts.resume.trim()) {
@@ -840,6 +850,7 @@ export function spawnManagedCodexSession(opts: {
   prompt?: string;
   systemPrompt?: string;
   model?: string;
+  effort?: string;
   resume?: string;
   fork?: boolean;
 }): { ok: boolean; error?: string } {
@@ -1016,7 +1027,78 @@ export type PanePrompt = {
   // is the ONLY live source of that context; without it the client shows a bare
   // question and the explanation "appears only after the question is answered".
   context?: string;
+  // A multi-question selector shows ONE question at a time. Claude draws a tab
+  // bar above it ("←  ☒ Color  ☐ Size  ☐ Shape  ✔ Submit  →"), Codex a progress
+  // line ("Question 2/3 (2 unanswered)"). Both are chrome, not the question:
+  // the tab of the question on screen becomes `header`, the position `step`.
+  header?: string;
+  step?: PromptStep;
+  // Claude's last step lists every question with its answer under "Review your
+  // answers", before "Submit answers". One "question\n→ answer" paragraph per
+  // question, so the client shows them one by one instead of one run-on title.
+  detail?: string;
 };
+export type PromptStep = { index: number; total: number };
+
+// Claude's multi-question tab bar. The arrows and "✔ Submit" only appear when
+// there is more than one question; a single question shows a lone "☐ Header".
+const QUESTION_NAV_RE = /^←\s.*✔\s*Submit/;
+const QUESTION_CHIP_RE = /^[☐☒]\s+\S/;
+// Codex's request_user_input progress line.
+const CODEX_QUESTION_STEP_RE = /^Question\s+(\d+)\/(\d+)\b/;
+// Codex's request_user_input footer. Without this stop the footer became the
+// last option's description.
+const CODEX_QUESTION_FOOTER_RE = /enter to submit (answer|all)|to navigate questions|tab to add notes/i;
+const REVIEW_HEADING_RE = /^Review your answers$/i;
+
+/** The tabs of a question tab bar or lone header chip, in order. */
+function questionTabs(line: string): { label: string; answered: boolean }[] {
+  return line
+    .split(/(?=[☐☒✔])/)
+    .map((part) => part.trim())
+    .filter((part) => /^[☐☒]/.test(part))
+    .map((part) => ({
+      label: part.slice(1).replace(/\s*→\s*$/, "").trim(),
+      answered: part.startsWith("☒"),
+    }))
+    .filter((tab) => tab.label);
+}
+
+/**
+ * Claude draws a dim "│" gutter down the left of the focused question block
+ * (and of the first item on the review screen). Captured as text it lands
+ * inside the question: "│ Which color … │ landing page?".
+ */
+function stripQuestionGutter(line: string): string {
+  return line.replace(/^│\s?/, "").replace(/\s?│$/, "").trim();
+}
+
+/** The "Review your answers" list as one "question\n→ answer" paragraph each. */
+function reviewDetail(lines: string[]): string | undefined {
+  const items: { question: string[]; answer: string[] }[] = [];
+  let part: "question" | "answer" = "question";
+  for (const raw of lines) {
+    const t = stripQuestionGutter(raw.trim());
+    if (!t) continue;
+    if (t.startsWith("●")) {
+      items.push({ question: [t.replace(/^●\s*/, "")], answer: [] });
+      part = "question";
+    } else if (t.startsWith("→") && items.length) {
+      items[items.length - 1].answer.push(t.replace(/^→\s*/, ""));
+      part = "answer";
+    } else if (items.length) {
+      items[items.length - 1][part].push(t); // a wrapped line
+    } else {
+      items.push({ question: [t], answer: [] }); // e.g. a warning above the list
+    }
+  }
+  const text = items
+    .map(({ question, answer }) =>
+      [question.join(" "), ...(answer.length ? [`→ ${answer.join(" ")}`] : [])].join("\n"))
+    .join("\n\n")
+    .trim();
+  return text || undefined;
+}
 
 // A separator line the Claude TUI draws to box an interactive selector (a run of
 // ─ / ╌ / — / = / _). Used to bound the option box and locate the assistant
@@ -1160,20 +1242,78 @@ export function parsePrompt(pane: string, lastUserText?: string): PanePrompt | n
   // usually short; the transcript path, preferred when available, has the exact
   // split.)
   const optionLines = new Set(hits.map((h) => h.line));
+  // The chrome of a multi-question selector, between the box's top rule and the
+  // options: Claude's tab bar (or a single question's header chip), the review
+  // heading on Claude's last step, and Codex's "Question N/M" progress line.
+  //
+  // Codex draws no top rule, so this scan could otherwise wander up into the
+  // transcript. It is bounded to the few blank-separated blocks above the
+  // options, and each marker must sit where the TUI puts it: the tab bar right
+  // under the box's top rule, the progress line in the question's own block.
+  let navLine = -1;
+  let reviewLine = -1;
+  let codexStep: PromptStep | undefined;
+  {
+    const ruleAbove = (i: number) => {
+      let k = i - 1;
+      while (k >= 0 && !lines[k].trim()) k--;
+      return k >= 0 && SELECTOR_SEP_RE.test(lines[k].trim());
+    };
+    let blocks = 0;
+    let inBlock = false;
+    for (let i = start - 1; i >= 0; i--) {
+      const t = lines[i].trim();
+      if (!t) {
+        inBlock = false;
+        continue;
+      }
+      if (!inBlock) {
+        inBlock = true;
+        if (++blocks > 8) break;
+      }
+      if (SELECTOR_SEP_RE.test(t)) break;
+      if ((QUESTION_NAV_RE.test(t) || QUESTION_CHIP_RE.test(t)) && ruleAbove(i)) {
+        navLine = i;
+        break;
+      }
+      if (REVIEW_HEADING_RE.test(t)) reviewLine = i;
+      const progress = blocks === 1 ? t.match(CODEX_QUESTION_STEP_RE) : null;
+      if (progress) {
+        codexStep = { index: Number(progress[1]), total: Number(progress[2]) };
+        break;
+      }
+    }
+    if (navLine < 0) reviewLine = -1; // the review heading only counts inside Claude's box
+  }
+  // Codex lays each option out in two columns, "Red    Red gives…", and wraps
+  // the description under its own column. Split them so the label is the
+  // answer alone. Only for the question overlay: the model picker uses the same
+  // layout and its callers read the full row.
+  const codexQuestion = !!codexStep
+    || lines.slice(group[group.length - 1].line).some((l) => CODEX_QUESTION_FOOTER_RE.test(l));
   const options: PromptOption[] = group.map((h, gi) => {
     const end = gi + 1 < group!.length ? group![gi + 1].line : lines.length;
     const desc: string[] = [];
+    let label = h.label;
+    if (codexQuestion) {
+      const columns = label.match(/^(.*?\S)\s{2,}(\S.*)$/);
+      if (columns) {
+        label = columns[1];
+        desc.push(columns[2]);
+      }
+    }
     for (let j = h.line + 1; j < end; j++) {
       const t = lines[j].trim();
       if (!t) continue;
       if (optionLines.has(j)) break; // next option's line
       if (SELECTOR_SEP_RE.test(t)) break; // box rule
       if (/Enter to select/i.test(t)) break; // footer
+      if (CODEX_QUESTION_FOOTER_RE.test(t)) break; // Codex question footer
       desc.push(t);
     }
     return {
       index: h.index,
-      label: h.label,
+      label,
       selected: h.selected,
       description: desc.join(" ") || undefined,
     };
@@ -1182,7 +1322,7 @@ export function parsePrompt(pane: string, lastUserText?: string): PanePrompt | n
   // wraps a long question across several flush-left lines; grabbing only the
   // nearest one (the old behavior) surfaced "just the end of it". Join the wrap;
   // stop at the box header (☐ …), a separator, the multi-question nav bar
-  // (←  … ✔ Submit …), or a blank line.
+  // (←  … ✔ Submit …), Codex's "Question N/M" line, or a blank line.
   const qLines: string[] = [];
   {
     let i = start - 1;
@@ -1191,22 +1331,50 @@ export function parsePrompt(pane: string, lastUserText?: string): PanePrompt | n
       const t = lines[i].trim();
       if (!t) break;
       if (SELECTOR_SEP_RE.test(t)) break;
-      if (t.startsWith("☐") || t.startsWith("←") || /✔\s*Submit/.test(t)) break;
-      qLines.unshift(t);
+      if (/^[☐☒←]/.test(t) || /✔\s*Submit/.test(t)) break;
+      if (CODEX_QUESTION_STEP_RE.test(t)) break;
+      qLines.unshift(stripQuestionGutter(t));
     }
   }
-  const question = qLines.join(" ");
+  let question = qLines.filter(Boolean).join(" ");
+  let header: string | undefined;
+  let step: PromptStep | undefined = codexStep && codexStep.total > 1 ? codexStep : undefined;
+  let detail: string | undefined;
+  if (reviewLine >= 0) {
+    // Claude's review step: the list between the heading and the options is the
+    // answers so far, not a question. Keep it, one item per question.
+    question = "Review your answers";
+    detail = reviewDetail(lines.slice(reviewLine + 1, start));
+  } else if (navLine >= 0) {
+    // The question on screen is the first one not yet answered: answering moves
+    // the selector to the next tab, and the phone can only answer in order.
+    const tabs = questionTabs(lines[navLine].trim());
+    const current = tabs.findIndex((tab) => !tab.answered);
+    if (current >= 0) {
+      header = tabs[current].label;
+      if (tabs.length > 1) step = { index: current + 1, total: tabs.length };
+    }
+  }
   // The assistant preamble lives above the selector's TOP separator (the box's
   // opening rule, itself above the header/question). Find that separator, then
-  // scrape the "⏺ …" prose block above it.
+  // scrape the "⏺ …" prose block above it. The review list can be taller than
+  // the 8-line window, so search from the tab bar when there is one.
   let context: string | undefined;
-  for (let i = start - 1; i >= 0 && i >= start - 8; i--) {
+  const boxTop = navLine >= 0 ? navLine : start;
+  for (let i = boxTop - 1; i >= 0 && i >= boxTop - 8; i--) {
     if (SELECTOR_SEP_RE.test(lines[i].trim())) {
       context = contextAbovePrompt(lines, i, lastUserText);
       break;
     }
   }
-  return { question, options, context };
+  return {
+    question,
+    options,
+    context,
+    ...(header ? { header } : {}),
+    ...(step ? { step } : {}),
+    ...(detail ? { detail } : {}),
+  };
 }
 
 // True when an AskUserQuestion selector is open in the pane, even when its

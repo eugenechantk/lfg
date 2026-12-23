@@ -88,8 +88,18 @@ import FoundationNetworking
         ChatURLProtocol.response = #"{"agents":{"claude":{"defaultModel":"claude-opus-future","models":["claude-opus-future","claude-fable-future","claude-sonnet-future","claude-haiku-future"]},"codex":{"models":["gpt-future"]}}}"#
         let catalog = try await client.models()
         #expect(ChatURLProtocol.url?.path == "/api/models")
+        #expect(ChatURLProtocol.url?.query == "refresh=1")
         #expect(ChatURLProtocol.header == "catalog-fixture")
         #expect(catalog.models(for: .claude) == ["claude-opus-future", "claude-fable-future", "claude-sonnet-future", "claude-haiku-future"])
+        _ = try await ScheduledTasksClient(host: host, session: URLSession(configuration: config)).models()
+        #expect(ChatURLProtocol.url?.query == "refresh=1")
+        _ = try await client.models(refresh: false)
+        #expect(ChatURLProtocol.url?.query == nil)
+        let sessions = LFGClient(baseURL: host.baseURL, session: URLSession(configuration: config))
+        _ = try await sessions.models()
+        #expect(ChatURLProtocol.url?.query == "refresh=1")
+        _ = try await sessions.models(refresh: false)
+        #expect(ChatURLProtocol.url?.query == nil)
     }
     @Test func settingsConflictsAndOfflineFailuresPreserveActionableErrors() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [ChatURLProtocol.self]

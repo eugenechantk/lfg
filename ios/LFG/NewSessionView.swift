@@ -4,16 +4,15 @@ import SwiftUI
 enum ActiveSheet: String, Equatable, Identifiable {
     case directory
     case host
-    case model
 
     var id: String { rawValue }
 
-    /// Detent for this picker. Directory and model are long, searchable lists and
-    /// want the full sheet; the host list is a couple of rows, so a system medium
+    /// Directory is a long searchable list and wants the full sheet;
+    /// the host list is a couple of rows, so a system medium
     /// detent keeps it near the design's short panel without a fixed pixel height.
     var detents: Set<PresentationDetent> {
         switch self {
-        case .directory, .model: [.large]
+        case .directory: [.large]
         case .host: [.medium]
         }
     }
@@ -37,10 +36,10 @@ struct NewSessionView: View {
     @State private var appliedPrefillID: UUID?
     var onCreated: (String?) -> Void
 
-    // Agent remains part of creation state even though the standalone picker is
-    // intentionally absent. Phase B's grouped model picker will update it.
+    // The shared model/effort dropdown owns both creation settings.
     @State private var agent: AgentKind = .claude
     @State private var model = ""
+    @State private var effort: String?
     @State private var cwd = ""
     @State private var cwdLabel = "Directory"
     @State private var draft = ""
@@ -50,7 +49,7 @@ struct NewSessionView: View {
     /// Snapshot taken when a sheet opens so ✕ can revert. Selection is applied
     /// live as rows are tapped, so "confirm" is really dismiss-and-keep.
     @State private var revertState: (cwd: String, label: String, host: Host?, agent: AgentKind,
-                                     model: String, modelWasExplicit: Bool)?
+                                     model: String, effort: String?, modelWasExplicit: Bool)?
     /// Whether the user has picked a model by hand in THIS draft. Once they have,
     /// changing the directory must not overwrite it — a deliberate choice outranks
     /// an inferred one, and silently undoing it is the worse failure.
@@ -132,7 +131,7 @@ struct NewSessionView: View {
                 directoryLabel: cwdLabel,
                 hostLabel: selectedHost?.label ?? "Host",
                 hostIsReachable: selectedHostIsReachable,
-                modelLabel: ModelChipLabel.model(model),
+                modelControl: creationModelMenu,
                 sending: starting,
                 autofocus: autofocusComposer
             ) { text, attachments in
@@ -148,33 +147,10 @@ struct NewSessionView: View {
             sheet(for: kind)
                 .presentationDetents(kind.detents)
         }
-        .onChange(of: activeSheet) { old, new in
-            // Snapshot on open so ✕ can revert; clear on close.
+        .onChange(of: activeSheet) { _, new in
             if new != nil, revertState == nil {
-                revertState = (cwd, cwdLabel, selectedHost, agent, model, modelPickedExplicitly)
-                if new == .model {
-                    Task {
-                        await store.loadModelCatalog(for: selectedHost)
-                        guard activeSheet == .model, !modelPickedExplicitly else { return }
-                        let selection = AgentModelSelection(agent: agent, model: model)
-                            .reconciled(with: store.modelCatalog(for: selectedHost))
-                        agent = selection.agent
-                        model = selection.model
-                    }
-                }
-            } else if new == nil {
-                // A swipe-to-dismiss is also a keep/confirm path. Cancel first
-                // restores the snapshot, so persisting here covers every sheet
-                // dismissal without letting a cancelled row replace the preference.
-                // Only a hand-picked model updates the global memory. Without the
-                // flag, merely opening and dismissing the sheet would write back
-                // whatever the *directory* inferred, and "what the user last chose"
-                // would decay into "what the last directory happened to run".
-                if old == .model, modelPickedExplicitly {
-                    settings.noteNewSessionModelSelection(agent: agent, model: model)
-                }
-                revertState = nil
-            }
+                revertState = (cwd, cwdLabel, selectedHost, agent, model, effort, modelPickedExplicitly)
+            } else if new == nil { revertState = nil }
         }
         .alert("Add directory", isPresented: $showAddDirectory) {
             // A filesystem path is not prose. Left with the alert's defaults this
@@ -209,6 +185,7 @@ struct NewSessionView: View {
             agent = .claude
             model = ""
             // A link's text, host and path show before anything is loaded.
+            effort = nil
             let linked = applyPrefillNow()
             if store.repos.isEmpty || store.root.isEmpty {
                 await store.loadCreateMetadata()
@@ -227,9 +204,9 @@ struct NewSessionView: View {
             }
             // The inferred/remembered model may be newer than the bundled list,
             // so only the host's own catalog can say whether it is still offered.
-            // `refresh: false` serves the host's cached discovery. A failed load
-            // leaves the chip alone; `start` reconciles again before creating.
-            await store.loadModelCatalog(for: selectedHost, refresh: false)
+            // Refresh on entry so CLI upgrades reach this tab immediately.
+            // A failed load leaves the chip alone; `start` reconciles again.
+            await store.loadModelCatalog(for: selectedHost)
             if store.hasModelCatalog(for: selectedHost) {
                 model = AgentModelSelection(agent: agent, model: model)
                     .reconciled(with: store.modelCatalog(for: selectedHost)).model
@@ -237,6 +214,19 @@ struct NewSessionView: View {
             // After the directory list has loaded, so a spoken project name can
             // resolve against the host's repos.
             if let linked { await finishPrefill(linked) }
+        }
+        .onChange(of: model) { _, _ in reconcileEffort() }
+        .onChange(of: agent) { _, _ in reconcileEffort() }
+        .onChange(of: selectedHost?.id) { _, _ in
+            reconcileEffort()
+            Task {
+                await store.loadModelCatalog(for: selectedHost)
+                if store.hasModelCatalog(for: selectedHost) {
+                    model = AgentModelSelection(agent: agent, model: model)
+                        .reconciled(with: store.modelCatalog(for: selectedHost)).model
+                }
+                reconcileEffort()
+            }
         }
         // A link that arrives while this screen is already open replaces the draft.
         .onChange(of: prefill?.id) { _, _ in
@@ -268,6 +258,7 @@ struct NewSessionView: View {
     private func applyPrefillNow() -> NewSessionPrefill? {
         guard let request = prefill else { return nil }
         prefill = nil
+        effort = nil
         appliedPrefillID = request.id
         selectedPurpose = .conversation
         let link = request.link
@@ -403,21 +394,27 @@ struct NewSessionView: View {
                 onConfirm: closeSheet,
                 onCancel: revertSheet
             )
-        case .model:
-            ModelSheet(
-                selectedAgent: agent,
-                selectedModel: model,
-                catalog: store.modelCatalog(for: selectedHost),
-                onSelect: { kind, name in
-                    agent = kind
-                    model = name
-                    modelPickedExplicitly = true
-                    closeSheet()
-                },
-                onConfirm: closeSheet,
-                onCancel: revertSheet
-            )
+
         }
+    }
+
+    private var creationModelMenu: some View {
+        let catalog = store.modelCatalog(for: selectedHost)
+        return ModelEffortMenu(
+            sections: SessionHandoff.modelSections(current: agent, catalog: catalog, forCreation: true),
+            selectedAgent: agent, selectedModel: model, efforts: catalog.efforts(for: agent, model: model),
+            selectedEffort: effort, includesDefaultEffort: true, modelsDisabled: starting, effortDisabled: starting,
+            identifier: "newSession.chip.model", onModel: { selection in
+                agent = selection.agent; model = selection.model; modelPickedExplicitly = true
+                reconcileEffort()
+                settings.noteNewSessionModelSelection(agent: agent, model: model)
+            }, onEffort: { effort = $0 }) {
+                ComposerModelLabel(text: ModelChipLabel.text(model: model, effort: effort))
+            }
+    }
+
+    private func reconcileEffort() {
+        effort = SessionEffort.reconciled(effort, agent: agent, model: model, catalog: store.modelCatalog(for: selectedHost))
     }
 
     private func closeSheet() {
@@ -432,6 +429,7 @@ struct NewSessionView: View {
             selectedHost = r.host
             agent = r.agent
             model = r.model
+            effort = r.effort
             modelPickedExplicitly = r.modelWasExplicit
         }
         closeSheet()
@@ -458,6 +456,7 @@ struct NewSessionView: View {
             catalog: store.modelCatalog(for: selectedHost))
         agent = inferred.agent
         model = inferred.model
+        reconcileEffort()
     }
 
     private func start(text: String, attachments: [ComposerAttachment]) async {
@@ -508,7 +507,7 @@ struct NewSessionView: View {
         agent = selection.agent
         model = selection.model
         let req = NewSessionRequest(cwd: dir, prompt: text, agent: selection.agent.rawValue,
-                                    model: selection.model, user: settings.defaultOwner,
+                                    model: selection.model, effort: SessionEffort.reconciled(effort, agent: selection.agent, model: selection.model, catalog: store.modelCatalog(for: selectedHost)), user: settings.defaultOwner,
                                     purpose: activePurpose, timezone: activePurpose == .scheduledTask ? TimeZone.current.identifier : nil)
         // Preserve the load-bearing optimistic path and its navigation order.
         // Promote this cwd in the MRU list so it surfaces under RECENT next time.

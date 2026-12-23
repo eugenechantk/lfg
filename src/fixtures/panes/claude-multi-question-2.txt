@@ -1,0 +1,22 @@
+❯ Test only. Write one short sentence of preamble, then call AskUserQuestion ONCE with exactly 3 questions in a single
+  call. Q1 header "Color", question "Which color should the button use for the main call to action on the landing
+  page?", options Red/Blue with one-line descriptions. Q2 header "Size", question "How large should the button be?",
+  options Small/Large with descriptions. Q3 header "Shape", question "Which corner style?", options Round/Square with
+  descriptions. Do nothing else.
+
+⏺ Here's the three-question test you asked for.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Color  ☐ Size  ☐ Shape  ✔ Submit  →
+
+How large should the button be?
+
+❯ 1. Small
+     Compact and unobtrusive, fits tight layouts.
+  2. Large
+     Prominent and easy to tap, especially on phones.
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

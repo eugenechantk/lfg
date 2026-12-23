@@ -795,20 +795,16 @@ struct SessionListView: View {
         .refreshable { await store.refresh() }
         .listSectionSpacing(0)
         .background(Tokens.screen.ignoresSafeArea())
-        .listScrollChrome(footer: listFooter)
-        .toolbar(.visible, for: .navigationBar)
-        .navigationTitle(isSearchPresentation ? "Search sessions" : "")
+        .listScrollChrome(footer: listFooter, inSidebar: inSidebarCard)
         .navigationBarTitleDisplayMode(.inline)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
-        .toolbar {
-            if !isSearchPresentation {
-                ListHeaderToolbar(searchLabel: "Search sessions", searchIdentifier: "sessions_search", onSearch: onSearch) {
-                    headerStatus
-                } options: {
-                    moreMenu(groupMode: $settings.groupMode, sortMode: $settings.sortMode)
-                }
-            }
+        .listHeaderChrome(inSidebar: inSidebarCard, shown: !isSearchPresentation, title: "Search sessions",
+                          searchLabel: "Search sessions", searchIdentifier: "sessions_search", onSearch: onSearch) {
+            headerStatus
+        } options: {
+            moreMenu(groupMode: $settings.groupMode, sortMode: $settings.sortMode)
         }
+        .sidebarSurface(inSidebarCard)
         .fullScreenCover(isPresented: $showTerminal) { TerminalScreen() }
         .sheet(isPresented: $showUsageLimits) {
             AccountUsageSheet(store: store.accountUsage) { await store.refreshAccountUsage() }

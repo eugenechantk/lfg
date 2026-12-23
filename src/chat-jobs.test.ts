@@ -117,3 +117,45 @@ test('scheduled native runs expose intermediate tools and prose without leaking 
   expect(receipt.turn.jobDecision).toMatchObject({notify:true,stop:true,message:'Your submission was approved.'});
  }finally{release();await chats.close();await rm(root,{recursive:true,force:true});}
 });
+
+test('alert retries: a token for another app is retired at once; a tick with nothing due reads once and writes nothing',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'lfg-jobs-ticks-'));let time=Date.parse('2026-10-26T01:00:00Z');
+ const chats=new ChatSessions(join(root,'chats'),{run:async()=>''});
+ const tokens=Array.from({length:50},(_,i)=>`tok${i}`),retired:string[]=[];let fail=false;
+ const push={devices:async()=>tokens.filter(t=>!retired.includes(t)).map(token=>({token,env:'sandbox' as const,owner:null})),
+  send:async(d:any)=>d.token==='tok0'?{ok:false,status:400,reason:'DeviceTokenNotForTopic'}:fail?{ok:false,status:503}:{ok:true,status:200},
+  hostId:()=>'host',retire:async(t:string)=>{retired.push(t);}};
+ const jobs=new ChatJobs(join(root,'jobs.json'),chats,{now:()=>time,push});
+ try{
+  const chat=await chats.create({name:'Scout'});
+  const remind=()=>jobs.create({chatId:chat.id,name:'Reminder',instructions:'Remind me.',action:'notify',schedule:{kind:'once',timezone:'Asia/Hong_Kong',at:new Date(time+1000).toISOString()},requestID:crypto.randomUUID()});
+  await remind();time+=1000;await jobs.tick();await jobs.tick();
+  // DeviceTokenNotForTopic never recovers: retire it instead of retrying hourly forever.
+  expect(retired).toEqual(['tok0']);
+  expect((await jobs.store.read()).notifications[0]!.state).toBe('accepted');
+  // A second alert whose sends all fail stays pending with every device backed off.
+  fail=true;await remind();time+=1000;await jobs.tick();await jobs.tick();
+  expect((await jobs.store.read()).notifications.filter(n=>n.state==='pending')).toHaveLength(1);
+  let reads=0,writes=0;const store=jobs.store as any,read=store.read.bind(store),transaction=store.transaction.bind(store);
+  store.read=()=>{reads++;return read();};store.transaction=(fn:any)=>{writes++;return transaction(fn);};
+  time+=1000;await jobs.tick();
+  // Before: one full read per device per pending alert (50 here, 169 live) and a rewrite every tick.
+  expect(reads).toBeLessThan(5);expect(writes).toBe(0);
+ }finally{await jobs.close();await chats.close();await rm(root,{recursive:true,force:true});}
+});
+
+test('an alert whose devices all settled is resolved on the next tick, even if the host stopped before resolving it',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'lfg-jobs-resolve-'));let time=Date.parse('2026-10-26T01:00:00Z');
+ const chats=new ChatSessions(join(root,'chats'),{run:async()=>''});
+ const push={devices:async()=>[{token:'phone',env:'sandbox' as const,owner:null}],send:async()=>({ok:true,status:200}),hostId:()=>'host'};
+ const jobs=new ChatJobs(join(root,'jobs.json'),chats,{now:()=>time,push});
+ try{
+  const chat=await chats.create({name:'Scout'});
+  await jobs.create({chatId:chat.id,name:'Reminder',instructions:'Remind me.',action:'notify',schedule:{kind:'once',timezone:'Asia/Hong_Kong',at:new Date(time+1000).toISOString()},requestID:crypto.randomUUID()});
+  time+=1000;await jobs.tick();await jobs.tick();
+  // Simulate a crash between the per-device write and the resolve write.
+  await jobs.store.transaction(s=>{const n=s.notifications[0]!;n.state='pending';for(const d of Object.values(n.devices))d.state='accepted';});
+  time+=1000;await jobs.tick();
+  expect((await jobs.store.read()).notifications[0]!.state).toBe('accepted');
+ }finally{await jobs.close();await chats.close();await rm(root,{recursive:true,force:true});}
+});

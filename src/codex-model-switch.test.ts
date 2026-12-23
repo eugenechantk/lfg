@@ -14,14 +14,21 @@ describe("Codex native model picker", () => {
     expect(modelPickerIndex(pane, "gpt-6-astra")).toBe(1);
     expect(modelPickerIndex(pane, "gpt-5.3-codex-spark")).toBeNull();
     expect(modelPickerIndex(pane, "gpt-6")).toBeNull();
+    expect(modelPickerIndex(pane.replace("GPT-6-Luna", "GPT-6.1 Terra"), "gpt-6.1-terra")).toBe(3);
   });
   it("never answers an unrelated selector", () => {
     expect(modelPickerIndex(pane.replace("Select Model and Effort", "Approve this action?"), "gpt-5.6-sol")).toBeNull();
+  });
+  it("recognizes the current CLI's availability and session-scope notes", () => {
+    const current = pane.replace("Select Model and Effort", "Select Model and Effort\n  Showing the server’s default models.\n  Changes apply only to this session.");
+    expect(modelPickerIndex(current, "gpt-6-astra")).toBe(1);
+    expect(currentModelPickerIndex(current)).toBe(1);
   });
   it("uses only the current footer for immediate model state", () => {
     expect(codexModelFromPane("model: gpt-5.6-sol\n› Ask Codex to do anything\n  GPT-6-Astra medium fast · ~/project · 80% left\n\n")).toBe("gpt-6-astra");
     expect(codexModelFromPane("GPT-5.6-Sol low · ~/project\nSelect Model and Effort\nenter select · esc back")).toBeNull();
     expect(codexModelFromPane(null)).toBeNull();
+    expect(codexModelFromPane("› Ask Codex to do anything\n  gpt-6.3-astra persistent · ~/project\n  ← for agents · ? for shortcuts       ⚠ 1 warning · f2 to view")).toBe("gpt-6.3-astra");
   });
 });
 
@@ -50,6 +57,8 @@ describe("Codex native reasoning picker", () => {
     expect(currentModelPickerIndex(models)).toBe(2);
     expect(currentModelPickerIndex(models.replace("› 2.", "  2.").replace("  3. GPT-6-Luna", "› 3. GPT-6-Luna"))).toBe(2);
     expect(currentModelPickerIndex(levels)).toBeNull();
+    expect(currentModelPickerIndex(models, "gpt-6-sol")).toBe(2);
+    expect(currentModelPickerIndex(models, "gpt-6.3-astra")).toBeNull();
   });
   it("finds first-screen levels directly, including Extra high", () => {
     expect(reasoningPickerIndex(levels, "low")).toEqual({ index: 1, submenu: false });
@@ -68,13 +77,20 @@ describe("Codex native reasoning picker", () => {
     expect(reasoningPickerIndex(luna, "max")).toEqual({ index: 1, submenu: false });
     expect(reasoningPickerIndex(luna, "ultra")).toBeNull();
   });
+  it("routes new levels through the advanced picker without a compiled list", () => {
+    const persistent = advanced.replace("  enter default", "  3. Persistent  Keep working on long-running tasks\n  enter default");
+    expect(reasoningPickerIndex(levels, "persistent")).toEqual({index: 5, submenu: true});
+    expect(reasoningPickerIndex(persistent, "persistent")).toEqual({index: 3, submenu: false});
+  });
   it("only offers the session key while a level, not the submenu, is highlighted", () => {
-    expect(reasoningScreen(levels)?.sessionKey).toBe(true);
+    expect(reasoningScreen(levels)?.sessionKey).toBe("s");
+    expect(reasoningScreen(levels.replace("enter default · s session", "enter session"))?.sessionKey).toBe("Enter");
+    expect(reasoningScreen(levels.replace("enter default · s session", "enter default"))?.sessionKey).toBeNull();
     const onMore = levels
       .replace("› 4. Extra high (current)", "  4. Extra high (current)")
       .replace("  5. More reasoning…", "› 5. More reasoning…")
       .replace("enter default · s session · esc back", "enter select · esc back");
-    expect(reasoningScreen(onMore)?.sessionKey).toBe(false);
+    expect(reasoningScreen(onMore)?.sessionKey).toBeNull();
     expect(reasoningScreen(onMore)?.options.find(option => option.selected)?.index).toBe(5);
   });
   it("reports levels a model does not offer, and ignores other selectors", () => {

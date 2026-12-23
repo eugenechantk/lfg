@@ -10,6 +10,23 @@ import {
 
 const ID = "11111111-2222-3333-4444-555555555555";
 
+describe("creation effort", () => {
+  it("applies Claude effort before the first positional prompt", () => {
+    const argv = managedSessionArgv({ name: "effort", cwd: "/tmp", prompt: "First", effort: "high" });
+    expect(argv[argv.indexOf("--effort") + 1]).toBe("high");
+    expect(argv.indexOf("--effort")).toBeLessThan(argv.indexOf("--"));
+  });
+  it("applies future Codex effort with a process-local config override", () => {
+    const argv = managedCodexSessionArgv({ name: "effort", cwd: "/tmp", prompt: "First", effort: "persistent" });
+    expect(argv).toContain('model_reasoning_effort="persistent"');
+    expect(argv.indexOf('model_reasoning_effort="persistent"')).toBeLessThan(argv.indexOf("--"));
+  });
+  it("omits effort overrides when Default is chosen", () => {
+    expect(managedSessionArgv({ name: "default", cwd: "/tmp" })).not.toContain("--effort");
+    expect(managedCodexSessionArgv({ name: "default", cwd: "/tmp" }).some(x => x.startsWith("model_reasoning_effort="))).toBe(false);
+  });
+});
+
 describe("managed execution policy", () => {
   const systemPrompt = 'Check completion.\nUse "evidence" and preserve \\ paths.';
   it("appends Claude system instructions without changing the user prompt", () => {

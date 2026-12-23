@@ -47,14 +47,6 @@ final class ShareComposerModel {
     }
     var effect: String { isNew ? "Starts a new session" : selected?.sendEffect ?? "" }
     var recipientTitle: String { isNew ? "New session" : selected?.session.title ?? "" }
-    var confirmation: String {
-        if isNew { return "Session started" }
-        guard let selected else { return "Sent" }
-        if selected.isChat { return "Sent" }
-        if selected.session.closed { return "Session resumed" }
-        if selected.session.prompt != nil { return "Saved. Runs after you answer its question." }
-        return selected.session.busy == true ? "Added to its current turn" : "Sent"
-    }
     var locksDraft: Bool { sending || delivery != nil }
 
     func refresh() async {

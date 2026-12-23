@@ -77,13 +77,17 @@ public struct NeedsInputPanelModel: Equatable, Sendable {
             }?.index
             layout = .plan(summary: Self.planSummary(text), fullText: text, approve: approve, keepPlanning: keep)
         default:
-            let header = prompt.header.flatMap { $0.isEmpty ? nil : $0 }
-            label = header.map { "\(agentName) is asking · \($0)" } ?? "\(agentName) is asking"
+            // A multi-question call arrives one question at a time; say which.
+            let step = prompt.step.flatMap { $0.total > 1 && (1...$0.total).contains($0.index) ? "\($0.index) of \($0.total)" : nil }
+            let chips = [prompt.header.flatMap { $0.isEmpty ? nil : $0 }, step].compactMap { $0 }
+            label = (["\(agentName) is asking"] + chips).joined(separator: " · ")
             title = prompt.question
             body = prompt.detail.flatMap { $0.isEmpty ? nil : $0 }
             // Claude's question TUI always adds "Type something." (the host types
             // into it from the pane), even when the transcript's options omit it.
-            let typed = prompt.options.contains { Self.isTypedAnswer($0.label) } || agent == "claude"
+            // Its "Review your answers" step is the exception: Submit or Cancel only.
+            let review = prompt.options.contains { $0.label == "Submit answers" }
+            let typed = !review && (prompt.options.contains { Self.isTypedAnswer($0.label) } || agent == "claude")
             let choices = prompt.options
                 .filter { !Self.isTypedAnswer($0.label) && !$0.label.hasPrefix("Chat about this") }
                 .map { Choice(index: $0.index, label: $0.label) }

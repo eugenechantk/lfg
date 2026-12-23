@@ -19,6 +19,17 @@ are stretched to the full visible height of the display they open on.
 
 ## UI
 
+- **Message conversations** render complete Markdown in one persistent WebKit
+  document. Replies support headings, rules, highlighted code with Copy buttons,
+  tables, quotes, nested lists, and task lists. Click or Command-click web and
+  file links to open them. Text stays selectable while other replies stream.
+  Code and wide tables scroll horizontally inside their blocks. Command-Enter
+  sends from the native composer. Markdown libraries ship inside the app, so
+  rendering works offline.
+  Image references appear as full-width file cards matching the iOS clients:
+  a file-type icon, filename, and chevron. The transcript loads no attachment images.
+  A click fetches a private copy from the conversation's host and opens the file
+  in its default Mac app.
 - **Session notifications** — while LFG runs, every configured host can alert
   when an agent finishes or needs input. Alerts use the phone's transition
   rules and ten-second duplicate suppression. Existing sessions do not alert
@@ -231,6 +242,8 @@ has no Xcode test bundle:
 
 ```sh
 build/lfg.app/Contents/MacOS/lfg --desktop-feature-test
+build/lfg.app/Contents/MacOS/lfg --markdown-viewer-test /tmp/lfg-markdown-evidence
+build/lfg.app/Contents/MacOS/lfg --markdown-file-open-test /tmp/lfg-file-open-evidence
 build/lfg.app/Contents/MacOS/lfg --status-snapshots /tmp/lfg-status-snapshots
 build/lfg.app/Contents/MacOS/lfg --menu-bar-snapshot /tmp/lfg-menu-bar.png
 build/lfg.app/Contents/MacOS/lfg --rename-test <sessionId> <hostURL> "<title>"
@@ -238,9 +251,18 @@ build/lfg.app/Contents/MacOS/lfg --window-fit 440 490 760 1000
 build/lfg.app/Contents/MacOS/lfg --window-shot 440 /tmp/lfg-narrow.png [--search]
 ```
 
-The second and third commands render inspectable status-bar and menu-bar-window
-fixtures off-screen, so visual verification still works while the login session
-is locked. The fourth drives the same `MoveCoordinator.rename` the row's
+The Markdown hook runs the production viewer in an offscreen WebKit window. It
+checks formatting, native link routing, selection, copy, streaming, paging, and
+unsafe content, then writes PNG snapshots and a JSON report. Its URL and clipboard
+adapters cannot open a browser or change the user's clipboard.
+The separate file-open probe downloads and opens a harmless PNG with the real
+host transport and default Mac app. It opens in the background and records no
+VPN QR images. Use an evidence folder under the user's home directory or `/tmp`
+so the host's file API can serve the fixture.
+
+The status and menu-bar snapshot commands render inspectable fixtures offscreen,
+so visual verification still works while the login session is locked.
+The rename hook drives the same `MoveCoordinator.rename` the row's
 "Rename…" context menu calls, against a live host — an empty title clears the
 override — because a locked login session can't be driven through the menu.
 

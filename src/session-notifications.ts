@@ -25,6 +25,16 @@ type Options = {
   send: (device: Device, payload: ApnsPayload) => Promise<ApnsResult>;
   now?: () => number;
 };
+/** APNs requests in flight at once for one alert: ~170 tokens send in about a second. */
+export const NOTIFICATION_SEND_CONCURRENCY = 16;
+
+/** Run `work` over `items` with at most `limit` in flight; starts in item order. */
+export async function eachConcurrently<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const lane = async () => { while (next < items.length) await work(items[next++]!); };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, lane));
+}
+
 class NotificationError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
@@ -114,14 +124,19 @@ export class SessionNotifications {
         kind: status === "completed" ? "finished" : status === "blocked" ? "needs-input" : "status",
         notificationId: notification.id, session: { id: sid, title: sessionTitle(session.title), cwd: session.cwd ?? null },
       };
-      for (const device of devices) {
-        if (deviceMutesSession(device, session.cwd)) { receipt.mobile.muted = (receipt.mobile.muted ?? 0) + 1; continue; }
-        receipt.mobile.attempted++;
+      // Send to every device at once (bounded). In sequence, 169 stored tokens made one
+      // alert take ~40 s, past the notify CLI's 30 s timeout, and the agent waited on it.
+      const targets = devices.filter(device => {
+        if (!deviceMutesSession(device, session.cwd)) return true;
+        receipt.mobile.muted = (receipt.mobile.muted ?? 0) + 1; return false;
+      });
+      receipt.mobile.attempted += targets.length;
+      await eachConcurrently(targets, NOTIFICATION_SEND_CONCURRENCY, async device => {
         try {
           const result = await this.options.send(device, payload);
           if (result.ok) receipt.mobile.accepted++; else receipt.mobile.failed++;
         } catch { receipt.mobile.failed++; }
-      }
+      });
       const { attempted, accepted, failed } = receipt.mobile;
       receipt.mobile.state = !attempted ? (receipt.mobile.muted ? "muted" : "unavailable") : !failed ? "accepted" : accepted ? "partial" : "failed";
       await this.save();

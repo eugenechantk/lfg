@@ -6,8 +6,12 @@ import LFGCore
 struct FilePaneNavigation: Sendable {
     var windowSize = CGSize.zero
     var needsInputCount = 0
+    /// The list shows, beside the transcript or over it; the list button in a
+    /// docked file's header then hides it.
+    var listVisible = false
     var update: @MainActor @Sendable (Bool, Bool) -> Void = { _, _ in }
-    var showList: @MainActor @Sendable () -> Void = {}
+    /// Shows the list, or hides it when `listVisible`.
+    var toggleList: @MainActor @Sendable () -> Void = {}
 }
 private struct FilePaneNavigationKey: EnvironmentKey {
     static let defaultValue = FilePaneNavigation()

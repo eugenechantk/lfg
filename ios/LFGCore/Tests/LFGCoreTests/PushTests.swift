@@ -119,4 +119,37 @@ final class PushTests: XCTestCase {
         s = reducePushRegistration(s, .permissionDenied)
         XCTAssertEqual(s, .denied)
     }
+
+    // MARK: APNs environment comes from the signing entitlement
+
+    /// A provisioning profile as it sits in the bundle: binary CMS bytes around
+    /// an XML plist.
+    private func profile(aps: String?) -> Data {
+        let entitlement = aps.map { "<key>aps-environment</key><string>\($0)</string>" } ?? ""
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0"><dict><key>Entitlements</key><dict>\(entitlement)</dict></dict></plist>
+        """
+        return Data([0x30, 0x82, 0xff, 0x00]) + Data(xml.utf8) + Data([0xa0, 0x82, 0x01])
+    }
+
+    // The 2026-11-14 bug: a Release build signed for development is "production"
+    // by #if DEBUG, but its token only works on the sandbox gateway.
+    func testDevelopmentProfileIsSandboxEvenWhenTheBuildSaysProduction() {
+        XCTAssertEqual(apnsEnvironment(provisioningProfile: profile(aps: "development"), fallback: "production"), "sandbox")
+    }
+
+    func testProductionProfileIsProduction() {
+        XCTAssertEqual(apnsEnvironment(provisioningProfile: profile(aps: "production"), fallback: "sandbox"), "production")
+    }
+
+    func testNoProfileIsProduction() {
+        // App Store and TestFlight builds ship without embedded.mobileprovision.
+        XCTAssertEqual(apnsEnvironment(provisioningProfile: nil, fallback: "sandbox"), "production")
+    }
+
+    func testUnreadableProfileOrNoPushEntitlementFallsBack() {
+        XCTAssertEqual(apnsEnvironment(provisioningProfile: Data([0x01, 0x02]), fallback: "sandbox"), "sandbox")
+        XCTAssertEqual(apnsEnvironment(provisioningProfile: profile(aps: nil), fallback: "production"), "production")
+    }
 }

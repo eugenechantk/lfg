@@ -77,6 +77,27 @@ describe("journal core", () => {
     j.append("s1", "prompt", { sid: "s1", prompt: null });
     expect(j.promptPresent("s1")).toBe(false);
   });
+
+  test("latest prompt lookup is an index probe, not a table scan", () => {
+    // A session with no prompt row (every chat session) used to walk the whole
+    // events table backwards, once per session per /api/sessions call.
+    const db = (j as unknown as { db: import("bun:sqlite").Database }).db;
+    const plan = db
+      .query("EXPLAIN QUERY PLAN SELECT payload FROM events WHERE sessionId = ? AND type = 'prompt' ORDER BY seq DESC LIMIT 1")
+      .all("chat-x") as Array<{ detail: string }>;
+    const details = plan.map((row) => row.detail).join(" | ");
+    expect(details).toContain("USING INDEX idx_events_session_type");
+    expect(details).not.toContain("SCAN events");
+  });
+
+  test("latest prompt picks the newest prompt row among many sessions", () => {
+    for (let i = 0; i < 50; i++) j.append(`s${i % 5}`, "msg", { sid: `s${i % 5}`, m: { id: `m${i}` } });
+    j.append("s2", "prompt", { sid: "s2", prompt: { question: "first?", options: [] } });
+    j.append("s3", "prompt", { sid: "s3", prompt: { question: "other", options: [] } });
+    j.append("s2", "prompt", { sid: "s2", prompt: { question: "second?", options: [] } });
+    expect(j.latestPrompt("s2")).toEqual({ question: "second?", options: [] });
+    expect(j.latestPrompt("chat-none")).toBeNull();
+  });
 });
 
 describe("canServe (resync boundaries)", () => {

@@ -80,6 +80,29 @@ struct RootView: View {
         withAnimation(.easeInOut(duration: 0.22)) {
             columnVisibility = hidden ? .detailOnly : .doubleColumn
         }
+        // With a file docked, the pane re-applies `sidebarBeforePane` whenever
+        // the window changes and again when it closes; keep the user's choice.
+        if paneActive { sidebarBeforePane = columnVisibility }
+    }
+
+    /// The list button in a docked file's header. With a file docked the
+    /// navigation bar, and the sidebar toggle in it, is hidden, so this button
+    /// is the only control — and it used to only SHOW the list, floating a
+    /// second copy over the transcript while the sidebar itself stayed put
+    /// (2026-11-09). Now it hides the sidebar when the sidebar shows; with it
+    /// hidden, it brings the column back if the window still fits it beside
+    /// the file, and floats the list over the transcript otherwise.
+    private func togglePaneList() {
+        if paneSidebarOverlay {
+            paneSidebarOverlay = false
+        } else if isSideBySide, !sidebarHidden {
+            setSidebar(hidden: true)
+        } else if isSideBySide, paneWindowSize.width > paneWindowSize.height,
+                  FilePaneLayout.keepsSidebar(windowWidth: paneWindowSize.width, sidebarWidth: paneSidebarWidth) {
+            setSidebar(hidden: false)
+        } else {
+            paneSidebarOverlay = true
+        }
     }
 
     /// Host-file base URL for inline media: the open session's owning host when
@@ -118,7 +141,8 @@ struct RootView: View {
         .environment(\.hostFiles, hostFilesForSelection)
         .environment(\.filePaneNavigation, FilePaneNavigation(
             windowSize: paneWindowSize, needsInputCount: needsInputCount,
-            update: updateFilePaneNavigation, showList: { paneSidebarOverlay = true }))
+            listVisible: paneSidebarOverlay || (isSideBySide && !sidebarHidden),
+            update: updateFilePaneNavigation, toggleList: togglePaneList))
         .background {
             GeometryReader { geometry in
                 Color.clear.onGeometryChange(for: CGSize.self) { $0.size } action: { paneWindowSize = $0 }
@@ -333,7 +357,7 @@ struct RootView: View {
 
     private var listDock: some View {
         GlassChromeContainer(spacing: 12) {
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 HStack(spacing: 0) {
                     dockTab(.sessions, title: "Sessions", icon: "bubble.left.and.bubble.right.fill", id: "sessions_tab",
                             badge: needsInputCount)
@@ -344,7 +368,10 @@ struct RootView: View {
                 }
                 .padding(4)
                 .glassOrRaised(in: Capsule(), interactive: true)
-                Spacer(minLength: usesSidebarDock ? 0 : 12)
+                // The tabs claim width first: in a narrow sidebar they narrow
+                // to 56pt before the plus is pushed past the edge.
+                .layoutPriority(1)
+                Spacer(minLength: usesSidebarDock ? 12 : 36)
                 ListCreateButton(
                     title: selectedTab == .message ? "New chat" : selectedTab == .scheduledTasks ? "New scheduled task" : "New session",
                     identifier: selectedTab == .message ? "chat_create" : "list_create") {
@@ -360,8 +387,9 @@ struct RootView: View {
             }
         }
         // S2 board `s2-list`: the dock and plus sit 20 pt from the sides and
-        // 28 pt from the bottom edge of the screen.
-        .padding(.horizontal, usesSidebarDock ? 12 : 20)
+        // 28 pt from the bottom edge of the screen. In the iPad sidebar they
+        // keep the sidebar's margin from its visible edge.
+        .padding(.horizontal, usesSidebarDock ? SidebarMetrics.margin : 20)
         .padding(.top, 8)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity)
@@ -377,6 +405,15 @@ struct RootView: View {
             !$0.closed && SessionListSection(store.group(for: $0).rowGroup) == .needsInput
         }.count
     }
+
+    /// The dock's natural width must fit the narrowest sidebar, the 280pt
+    /// floating card on an iPad mini: 16 + (4 + 3 × 56 + 4) + 12 + 56 + 16 =
+    /// 276. With fixed 70pt tabs it needed 322pt, and the sidebar column laid
+    /// its list out at that width, 22pt past the column: the plus was cut
+    /// off, and the header, sized from the list's width, pushed Search and
+    /// More into the navigation bar's overflow menu. Wider sidebars grow the
+    /// tabs back to 70pt.
+    private static let sidebarTabMinWidth: CGFloat = 56
 
     private static let selectedTabInk = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0x40 / 255, green: 0x9C / 255, blue: 0xFF / 255, alpha: 1)
@@ -403,7 +440,8 @@ struct RootView: View {
             // The board's selected blue (#409CFF), the same ink as "Mark all
             // read". accentColor resolves to iOS 26's #0091FF, a second blue.
             .foregroundStyle(selectedTab == tab ? Self.selectedTabInk : .primary)
-            .frame(width: 70, height: 48)
+            .frame(minWidth: usesSidebarDock ? Self.sidebarTabMinWidth : 70, maxWidth: 70)
+            .frame(height: 48)
             // The board's solid selected fill (#3A3A3C), not a tint on the glass.
             .background(selectedTab == tab ? S2.color(dark: 0x3A3A3C, light: 0xE5E5EA) : .clear, in: Capsule())
             .overlay(alignment: .topTrailing) {
@@ -526,8 +564,15 @@ struct RootView: View {
                             listFooter: listFooter,
                             inSidebarCard: usesSidebarDock,
                             scrollToTopTrigger: sessionsScrollToTop)
+                // The column lays its content out at the content's natural width,
+                // not its own, so a list narrower or wider than the sidebar sat
+                // off-centre in it. Pin it to the sidebar's visible area.
+                .containerRelativeFrame(.horizontal)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 >= 300 { paneSidebarWidth = $0 } }
+                .sidebarEdge(usesSidebarDock)
+                // The visible area: 280pt on an iPad mini, where the floating
+                // card hides the 300pt column's outer 10pt.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 >= 200 { paneSidebarWidth = $0 } }
                 // SwiftUI's own sidebar toggle only appears while the sidebar
                 // is HIDDEN — the half of the job that already worked. Left in,
                 // it sits beside ours and duplicates it. Removed here (the

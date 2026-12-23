@@ -61,6 +61,13 @@ export class Journal {
         payload TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+      -- latestPrompt's index. Without it the lookup walks the whole table
+      -- backwards for any session with no prompt row (every chat session),
+      -- once per session per /api/sessions call. On 2026-12-08 that scan was
+      -- 30% of the Pro's event loop and pushed replies past the phone's
+      -- timeout. rowid (seq) is the implicit last column, so ORDER BY seq
+      -- DESC LIMIT 1 is a single index probe.
+      CREATE INDEX IF NOT EXISTS idx_events_session_type ON events(sessionId, type);
       CREATE TABLE IF NOT EXISTS pump_state (
         sessionId TEXT PRIMARY KEY,
         offset INTEGER NOT NULL

@@ -4,6 +4,33 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { TaskStore, TaskScheduler } from "./scheduled-tasks.ts";
 import { scheduledTaskRoutes, taskAuthoringPrompt, taskEditingPrompt, taskRuntime } from "./scheduled-task-api.ts";
+
+test("creation effort reaches authoring and every scheduled execution", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lfg-effort-"));
+  try {
+    const store = new TaskStore(join(dir, "tasks.json"));
+    let sent: any;
+    let clock = Date.now();
+    const runtime = taskRuntime(store, async (_path, body) => { sent = body; return { sessionId: "effort-run" } as any; }, () => clock);
+    const route = scheduledTaskRoutes(store, runtime, async (_path, body) => { sent = body; return { sessionId: "author" } as any; },
+      { root: dir, port: 19067, defaultCwd: dir });
+    await route(new Request("http://test/api/scheduled-tasks/chat", { method: "POST", body: JSON.stringify({ cwd: dir,
+      prompt: "Tomorrow review", agent: "codex", model: "astra", effort: "persistent" }) }));
+    expect(sent.effort).toBe("persistent");
+    expect(sent.prompt).toContain('"effort":"persistent"');
+    const now = Date.now();
+    const task = await store.save({ name: "Effort", prompt: "Review", cwd: dir, agent: "codex", effort: "persistent",
+      schedule: { kind: "once", timezone: "UTC", at: new Date(now + 1000).toISOString() } }, now);
+    expect((await store.read()).tasks.find(t => t.id === task.id)?.effort).toBe("persistent");
+    clock = now + 1001;
+    await runtime.tick();
+    expect(sent.effort).toBe("persistent");
+    expect(sent.prompt).toContain("Scheduled task: Effort");
+    await store.update(task.id, { effort: null }, now + 1002);
+    expect((await store.read()).tasks.find(t => t.id === task.id)?.effort).toBeUndefined();
+    await expect(store.save({ ...task, effort: "high; command" }, now + 1002)).rejects.toThrow("Invalid effort");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 import { scheduledTaskTools } from "./scheduled-task-tools.ts";
 import { lfgApi } from "./mcp-lfg-tools.ts";
 

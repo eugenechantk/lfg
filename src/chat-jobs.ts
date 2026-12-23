@@ -14,6 +14,10 @@ export type JobNotification=Omit<TaskNotification,'taskId'>&{jobId:string};
 type Options={now?:()=>number;push?:JobPush;scheduler?:TaskScheduler;migrateFrom?:string};
 const requestFor=(r:TaskRun)=>r.chatRequestID??'job:'+r.id;
 const tokenKey=(token:string)=>createHash('sha256').update(token).digest('hex');
+const NO_DEVICE='No iOS device is registered.';
+// APNs reasons that mean the token can never receive this app's alerts. A token for a
+// different app (DeviceTokenNotForTopic) retried hourly forever before 2026-12-09.
+const RETIRED_TOKEN_REASONS=new Set(['BadDeviceToken','Unregistered','DeviceTokenNotForTopic']);
 const pushText=(text:string,limit:number)=>{let out='',bytes=0;for(const char of text){bytes+=Buffer.byteLength(JSON.stringify(char))-2;if(bytes>limit)break;out+=char;}return out;};
 const jobView=(t:ScheduledTask):ChatJob=>({id:t.id,chatId:t.chatId!,name:t.name,instructions:t.prompt,action:t.action==='notify'?'notify':'run',schedule:t.schedule,notification:t.notification??'requested',stopOnNotify:t.stopOnNotify??false,enabled:t.enabled,pausedAt:t.pausedAt,cancelledAt:t.cancelledAt,nextRunAt:t.nextRunAt,createdAt:t.createdAt,updatedAt:t.updatedAt,revision:t.revision??1,scheduledRunCount:t.scheduledRunCount??0,requestID:t.requestID!,requestFingerprint:t.requestFingerprint!});
 const runView=(r:TaskRun,t:ScheduledTask):JobRun=>({id:r.id,jobId:r.taskId,chatId:t.chatId!,scheduledFor:r.scheduledFor,state:r.status==='succeeded'?'completed':r.status==='starting'||r.status==='needs_input'?'running':r.status==='incomplete'?'failed':r.status,snapshot:jobView(r.snapshot??t),createdAt:r.startedAt,finishedAt:r.finishedAt,summary:r.summary,error:r.error,decision:r.decision});
@@ -59,28 +63,36 @@ class ChatTaskExecutor implements TaskExecutor {
  async afterTick(){
   const push=this.options.push;if(!push)return;
   let devices:Device[];try{devices=await push.devices();}catch{return;}
+  // One read per tick, and writes only when something is due. Until 2026-12-09 this
+  // re-read and re-parsed the whole task file once per device per pending notification
+  // (169 parses a second for one stuck alert) and rewrote it on every tick.
   const pending=(await this.store.read()).notifications.filter(n=>n.state==='pending');
   const ordered=[...pending.slice(this.notificationCursor),...pending.slice(0,this.notificationCursor)].slice(0,20);this.notificationCursor=pending.length?(this.notificationCursor+20)%pending.length:0;
   for(const n of ordered){
-   if(!devices.length){await this.store.transaction(s=>{s.notifications.find(x=>x.id===n.id)!.error='No iOS device is registered.';});continue;}
+   if(!devices.length){if(n.error!==NO_DEVICE)await this.store.transaction(s=>{s.notifications.find(x=>x.id===n.id)!.error=NO_DEVICE;});continue;}
    const currentKeys=new Set(devices.map(d=>tokenKey(d.token)));
-   await this.store.transaction(s=>{const item=s.notifications.find(x=>x.id===n.id)!;for(const [key,d] of Object.entries(item.devices))if(d.state==='pending'&&!currentKeys.has(key)){d.state='retired';d.error='Device registration changed.';}});
+   const states=Object.values(n.devices);
+   // Resolve when every recorded device has settled, even if no send happens this
+   // tick: the host may have stopped between the device write and the resolve write.
+   let changed=states.length>0&&states.every(d=>d.state!=='pending')||Object.entries(n.devices).some(([key,d])=>d.state==='pending'&&!currentKeys.has(key));
+   if(changed)await this.store.transaction(s=>{const item=s.notifications.find(x=>x.id===n.id)!;for(const [key,d] of Object.entries(item.devices))if(d.state==='pending'&&!currentKeys.has(key)){d.state='retired';d.error='Device registration changed.';}});
+   let title:string|undefined;
    for(const d of devices){
-    const key=tokenKey(d.token),current=(await this.store.read()).notifications.find(x=>x.id===n.id)!;
-    if(current.state!=='pending')break;
-    const prior=current.devices[key];if(prior&&prior.state!=='pending'||prior&&prior.nextAttemptAt>this.now())continue;
-    const payload:ApnsPayload={title:alertTitle('job',pushText(n.title,160)),body:pushText(n.body,2000),sid:n.chatId,kind:'job',notificationId:n.id,hostId:push.hostId(),session:{id:n.chatId,title:pushText((await this.chats.detail(n.chatId)).session.name,160),kind:'chat'}};
+    const key=tokenKey(d.token),prior=n.devices[key];
+    if(prior&&prior.state!=='pending'||prior&&prior.nextAttemptAt>this.now())continue;
+    if(title===undefined)title=pushText(await this.chats.chatName(n.chatId),160);
+    const payload:ApnsPayload={title:alertTitle('job',pushText(n.title,160)),body:pushText(n.body,2000),sid:n.chatId,kind:'job',notificationId:n.id,hostId:push.hostId(),session:{id:n.chatId,title,kind:'chat'}};
     // Resolve asynchronous payload work first, then recheck immediately before
     // transport so a completed cancellation cannot be followed by a stale send.
-    const permitted=await this.store.transaction(s=>s.notifications.find(x=>x.id===n.id)?.state==='pending'&&!s.tasks.find(j=>j.id===n.taskId)?.cancelledAt);
-    if(!permitted)break;
+    const latest=await this.store.read(),current=latest.notifications.find(x=>x.id===n.id);
+    if(current?.state!=='pending'||latest.tasks.find(j=>j.id===n.taskId)?.cancelledAt)break;
     let result:ApnsResult;try{result=await push.send(d,payload);}catch{result={ok:false,status:0,reason:'Push transport unavailable'};}
-    const retired=result.status===410||result.reason==='BadDeviceToken'||result.reason==='Unregistered';
-    const attempts=(prior?.attempts??0)+1;
+    const retired=result.status===410||RETIRED_TOKEN_REASONS.has(result.reason??'');
+    const attempts=(prior?.attempts??0)+1;changed=true;
     await this.store.transaction(s=>{const item=s.notifications.find(x=>x.id===n.id)!;item.devices[key]={state:result.ok?'accepted':retired?'retired':'pending',attempts,nextAttemptAt:this.now()+Math.min(3600000,30000*2**Math.min(attempts,7)),error:result.ok?undefined:result.reason??`APNs ${result.status}`};item.error=result.ok?undefined:result.reason??`APNs ${result.status}`;});
     if(retired)await push.retire?.(d.token);
    }
-   await this.store.transaction(s=>{const item=s.notifications.find(x=>x.id===n.id)!;if(item.state!=='pending')return;const states=Object.values(item.devices);if(states.length&&states.every(d=>d.state!=='pending')){item.state=states.some(d=>d.state==='accepted')&&!states.some(d=>d.state==='failed')?'accepted':'failed';if(!states.some(d=>d.state==='accepted'))item.error='No registered device accepted this notification.';}});
+   if(changed)await this.store.transaction(s=>{const item=s.notifications.find(x=>x.id===n.id)!;if(item.state!=='pending')return;const states=Object.values(item.devices);if(states.length&&states.every(d=>d.state!=='pending')){item.state=states.some(d=>d.state==='accepted')&&!states.some(d=>d.state==='failed')?'accepted':'failed';if(!states.some(d=>d.state==='accepted'))item.error='No registered device accepted this notification.';}});
   }
  }
 }

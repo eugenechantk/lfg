@@ -108,6 +108,20 @@ describe("codexBin — re-resolves when an install changes", () => {
     expect(codexBin(env)).toBe(join(a, "codex"));
     expect(codexBin({ ...env, LFG_CODEX_BIN: "/pinned/codex" })).toBe("/pinned/codex");
   });
+
+  it("finds pnpm upgrades outside the launchd PATH and follows later updates", () => {
+    const root = mkdtempSync(join(tmpdir(), "lfg-codex-pnpm-"));
+    const bun = join(root, ".bun/bin");
+    const pnpm = join(root, "Library/pnpm");
+    fake(bun, "0.163.0");
+    const env = { PATH: "/usr/bin:/bin", HOME: root } as NodeJS.ProcessEnv;
+    expect(codexBin(env)).toBe(join(bun, "codex"));
+    fake(pnpm, "0.177.3");
+    expect(codexBin(env)).toBe(join(pnpm, "codex"));
+    const custom = join(root, "custom-pnpm");
+    fake(custom, "0.180.0");
+    expect(codexBin({ ...env, PNPM_HOME: custom })).toBe(join(custom, "codex"));
+  });
 });
 
 describe("codexErrorFromPane — reading a dead pane back", () => {

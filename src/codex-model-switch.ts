@@ -5,18 +5,22 @@ import { beginPaneDrive, endPaneDrive, paneDriveInProgress } from "./pane-drive.
 
 // Codex's /model takes no inline argument. Pasting `/model <id>` submits an
 // ordinary user turn. Drive its native picker without restarting the thread.
+// Newer CLIs append scope/availability notes to the parsed question.
+const MODEL_PICKER_QUESTION = /^Select Model(?: and Effort)?(?:$|\s+(?:Showing|Changes)\b)/i;
 export function modelPickerIndex(pane: string, model: string): number | null {
   const prompt = parsePrompt(pane);
-  if (!prompt || !/^Select Model(?: and Effort)?$/i.test(prompt.question)) return null;
+  if (!prompt || !MODEL_PICKER_QUESTION.test(prompt.question)) return null;
   return prompt.options.find(option =>
-    option.label.split(/\s/)[0]?.toLowerCase() === model.toLowerCase()
+    option.label.split(/\s{2,}/)[0]?.replace(/\s*\((?:current|default)\)/gi, "")
+      .trim().toLowerCase().replace(/\s+/g, "-") === model.toLowerCase()
   )?.index ?? null;
 }
 
 /** The model row marked "(current)", falling back to the cursor row. */
-export function currentModelPickerIndex(pane: string): number | null {
+export function currentModelPickerIndex(pane: string, currentModel?: string | null): number | null {
+  if (currentModel) return modelPickerIndex(pane, currentModel);
   const prompt = parsePrompt(pane);
-  if (!prompt || !/^Select Model(?: and Effort)?$/i.test(prompt.question)) return null;
+  if (!prompt || !MODEL_PICKER_QUESTION.test(prompt.question)) return null;
   return (prompt.options.find(option => /\(current\)/i.test(option.label))
     ?? prompt.options.find(option => option.selected))?.index ?? null;
 }
@@ -24,9 +28,9 @@ export function currentModelPickerIndex(pane: string): number | null {
 type ReasoningScreen = {
   advanced: boolean;
   options: Array<{ index: number; label: string; selected: boolean }>;
-  // The hint line offers `s session` — it follows the highlighted row, and
+  // The hint line offers `s session` or `enter session` for a level, and
   // "More reasoning…" (a submenu, not a level) reads `enter select` instead.
-  sessionKey: boolean;
+  sessionKey: "s" | "Enter" | null;
 };
 
 const REASONING_TITLE = /^\s*(?:Select Reasoning Level|Advanced Reasoning)\b/i;
@@ -49,12 +53,12 @@ export function reasoningScreen(pane: string): ReasoningScreen | null {
   }
   if (title < 0) return null;
   const options: ReasoningScreen["options"] = [];
-  let sessionKey = false;
+  let sessionKey: ReasoningScreen["sessionKey"] = null;
   for (const line of lines.slice(title + 1)) {
     const row = line.match(REASONING_ROW);
     if (row) options.push({ index: Number(row[2]), label: row[3]!, selected: !!row[1] });
     else if (/\besc back\b/.test(line)) {
-      sessionKey = /\bs session\b/.test(line);
+      sessionKey = /\bs session\b/.test(line) ? "s" : /\benter session\b/.test(line) ? "Enter" : null;
       break;
     }
   }
@@ -73,10 +77,11 @@ export function reasoningPickerIndex(pane: string, effort: string): { index: num
   return more ? { index: more.index, submenu: true } : null;
 }
 
-const isModelPicker = (pane: string) => /^Select Model(?: and Effort)?$/i.test(parsePrompt(pane)?.question ?? "");
+const isModelPicker = (pane: string) => MODEL_PICKER_QUESTION.test(parsePrompt(pane)?.question ?? "");
 const composerVisible = (pane: string) => codexComposerIndex(pane.split("\n")) != null;
 
 type PickerDriver = {
+  currentModel: string | null;
   key: (...keys: string[]) => boolean;
   waitFor: (predicate: (pane: string) => boolean, attempts?: number) => Promise<string | null>;
 };
@@ -111,7 +116,7 @@ async function withCodexModelPicker(
     key("Enter");
     const picker = await waitFor(isModelPicker);
     if (!picker) return { ok: false, error: "Codex did not open its model picker." };
-    return await drive(picker, { key, waitFor });
+    return await drive(picker, { key, waitFor, currentModel: codexModelFromPane(initial) });
   } finally {
     endPaneDrive(target);
   }
@@ -151,9 +156,9 @@ export async function switchCodexModel(target: string, model: string): Promise<{
 }
 
 // Effort lives on the second screen of the same picker: re-pick the current
-// model, then the level. Committed with `s` so it applies to this session only
-// — Enter would save it as the default for every new Codex session. Arrow keys
-// only: a digit commits immediately, i.e. as Enter.
+// model, then the level. Use the key explicitly labeled session-only: legacy
+// CLIs offer `s session`, current CLIs `enter session`. Arrow keys only until
+// then: legacy digits save the global default immediately.
 export async function switchCodexEffort(target: string, effort: string): Promise<{ ok: boolean; error?: string }> {
   if (codexEffortFromPane(capturePane(target)) === effort) return { ok: true };
   return withCodexModelPicker(target, "changing effort", async (picker, driver) => {
@@ -178,8 +183,8 @@ export async function switchCodexEffort(target: string, effort: string): Promise
       return pane ? reasoningScreen(pane) : null;
     };
 
-    const current = currentModelPickerIndex(picker);
-    if (current == null) return fail("Codex's model picker did not mark the current model.");
+    const current = currentModelPickerIndex(picker, driver.currentModel);
+    if (current == null) return fail("Codex's model picker does not offer the current model.");
     const picked = await answerPrompt(target, current);
     if (!picked.ok) return fail(picked.error ?? "Could not select the current model.");
     const levels = await waitFor(p => reasoningScreen(p) != null || composerVisible(p));
@@ -199,7 +204,7 @@ export async function switchCodexEffort(target: string, effort: string): Promise
     const screen = await highlight(row.index);
     if (!screen) return fail("Codex did not highlight the effort level.");
     if (!screen.sessionKey) return fail("This Codex CLI cannot change effort for one session only. Update Codex.");
-    key("s");
+    key(screen.sessionKey);
     // Max/Ultra play a banner animation in the footer for a few seconds.
     const confirmed = await waitFor(p => composerVisible(p) && codexEffortFromPane(p) === effort, 80);
     return confirmed ? { ok: true } : { ok: false, error: "Codex has not confirmed the new effort. Check its terminal." };

@@ -1,3 +1,4 @@
+import { isEffortLevel } from "./session-effort.ts";
 import { Cron } from "croner";
 import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -10,9 +11,9 @@ import type { JobDecision } from "./chat-job-result.ts";
  * `maxRuns` (cron) and `endsAt` (cron, interval) end an otherwise open schedule. */
 export type TaskSchedule = { kind: "once" | "interval" | "repeat" | "cron"; timezone: string; at?: string; everyMinutes?: number; occurrences?: number; expression?: string; maxRuns?: number; endsAt?: string };
 export type TaskAction = "session" | "chat" | "notify";
-export type TaskInput = { name: string; prompt: string; cwd?: string; agent?: "claude" | "codex"; model?: string | null; schedule: TaskSchedule; enabled?: boolean; sourceSessionId?: string; action?: TaskAction; chatId?: string; notification?: "always" | "requested"; stopOnNotify?: boolean; requestID?: string };
+export type TaskInput = { name: string; prompt: string; cwd?: string; agent?: "claude" | "codex"; model?: string | null; effort?: string | null; schedule: TaskSchedule; enabled?: boolean; sourceSessionId?: string; action?: TaskAction; chatId?: string; notification?: "always" | "requested"; stopOnNotify?: boolean; requestID?: string };
 export const taskAction = (task: Pick<TaskInput,"action">): TaskAction => task.action ?? "session";
-export type TaskEditSessionConfig = Pick<TaskInput, "agent" | "model">;
+export type TaskEditSessionConfig = Pick<TaskInput, "agent" | "model" | "effort">;
 /** `scheduledRunCount` counts scheduled (not manual) runs since the schedule last changed; cron `maxRuns` reads it.
  * `pausedAt` is set when the user switches a task off and cleared on resume. */
 export type ScheduledTask = TaskInput & { id: string; enabled: boolean; createdAt: number; updatedAt: number; nextRunAt: number | null; revision?: number; requestFingerprint?: string; retryAt?: number; retryOfRunId?: string; retryAutomatic?: boolean; scheduleDelayMs?: number; scheduleRevision?: number; lastRunAt?: number; cancelledAt?: number; pausedAt?: number; scheduledRunCount?: number; editSessionId?: string; editSessionIds?: string[]; editSessionConfig?: TaskEditSessionConfig };
@@ -171,7 +172,7 @@ export function validateTask(input: TaskInput, now: number, allowPastOnce = fals
     if(!input.chatId)throw new TaskError("Choose a durable chat.");
     if(input.prompt.length>24000)throw new TaskError("Task instructions are too long.");
     if(!input.requestID)throw new TaskError("A stable creation request identifier is required.");
-    if(input.cwd!=null||input.agent!=null||input.model!=null)throw new TaskError("Chat tasks use their owning chat's execution settings.");
+    if(input.cwd!=null||input.agent!=null||input.model!=null||input.effort!=null)throw new TaskError("Chat tasks use their owning chat's execution settings.");
     if(input.notification!=null&&!["always","requested"].includes(input.notification))throw new TaskError("Choose a notification policy.");
     if(input.stopOnNotify!=null&&typeof input.stopOnNotify!=="boolean")throw new TaskError("Choose a valid stop rule.");
     if(input.enabled!=null&&typeof input.enabled!=="boolean")throw new TaskError("enabled must be true or false.");
@@ -181,9 +182,10 @@ export function validateTask(input: TaskInput, now: number, allowPastOnce = fals
   if (!["claude", "codex"].includes(input.agent!)) throw new TaskError("Choose Claude or Codex.");
   if (input.model != null && (typeof input.model !== "string" || !/^[a-zA-Z0-9._:/-]{1,160}$/.test(input.model))) throw new TaskError("Invalid model name.");
   if (input.enabled != null && typeof input.enabled !== "boolean") throw new TaskError("enabled must be true or false.");
+  if (input.effort != null && !isEffortLevel(input.effort)) throw new TaskError("Invalid effort level.");
   const s = validateSchedule(input.schedule, now, allowPastOnce);
   return { name: input.name.trim(), prompt: input.prompt.trim(), cwd: input.cwd.trim(), agent: input.agent, schedule: { ...s }, enabled: input.enabled ?? true,
-    ...(input.model ? { model: input.model } : {}), ...(typeof input.sourceSessionId === "string" ? { sourceSessionId: input.sourceSessionId } : {}), ...(input.action?{action}:{}),...(input.chatId?{chatId:input.chatId}:{}),...(input.requestID?{requestID:input.requestID.trim()}: {}) };
+    ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort } : {}), ...(typeof input.sourceSessionId === "string" ? { sourceSessionId: input.sourceSessionId } : {}), ...(input.action?{action}:{}),...(input.chatId?{chatId:input.chatId}:{}),...(input.requestID?{requestID:input.requestID.trim()}: {}) };
 }
 
 function creationFingerprint(t:TaskInput){
@@ -263,6 +265,7 @@ export class TaskStore {
       Object.assign(t, clean, { updatedAt: now });
       t.revision=(t.revision??1)+1;
       if (clean.model == null) delete t.model;
+      if (clean.effort == null) delete t.effort;
       if (changesSchedule || resuming) t.nextRunAt = next;
       if (changesSchedule) {
         t.scheduledRunCount = 0; delete t.scheduleDelayMs;
@@ -284,7 +287,7 @@ export class TaskStore {
       t.editSessionIds = [...(t.editSessionIds ?? []).filter(x => x !== sessionId), sessionId].slice(-20);
       // Capture the launch settings, not whatever the task may have changed to
       // while the provider was starting. Legacy callers leave them unknown.
-      if (config) t.editSessionConfig = { agent: config.agent, ...(config.model ? { model: config.model } : {}) };
+      if (config) t.editSessionConfig = { agent: config.agent, ...(config.model ? { model: config.model } : {}), ...(config.effort ? { effort: config.effort } : {}) };
       else delete t.editSessionConfig;
     });
   }

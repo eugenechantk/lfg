@@ -67,14 +67,14 @@ struct ConfigChip: View {
     }
 }
 
-struct NewSessionComposer: View {
+struct NewSessionComposer<ModelControl: View>: View {
     @Binding var text: String
     @Binding var activeSheet: ActiveSheet?
 
     let directoryLabel: String
     let hostLabel: String
     let hostIsReachable: Bool
-    let modelLabel: String
+    let modelControl: ModelControl
     var sending = false
     var autofocus = false
     let onSend: (String, [ComposerAttachment]) -> Void
@@ -160,14 +160,7 @@ struct NewSessionComposer: View {
                 .accessibilityIdentifier("newSession.attach")
                 .disabled(tray.isLoading)
 
-                ConfigChip(
-                    label: modelLabel,
-                    kind: .model,
-                    isActive: activeSheet == .model,
-                    accessibilityIdentifier: "newSession.chip.model"
-                ) {
-                    toggle(.model)
-                }
+                modelControl
 
                 Spacer(minLength: 0)
 

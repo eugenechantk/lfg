@@ -49,6 +49,14 @@ export class ChatError extends Error { constructor(message:string,public status=
 type Options = {contextLimit?:number;keepRecentTurns?:number;emit?:(id:string,type:'msg'|'busy',payload:unknown)=>void;now?:()=>number;jobMcpURL?:(id:string)=>string;notificationInstructions?:(id:string)=>string;beforeDelete?:(id:string)=>Promise<void>};
 type ChatDeletion = {id:string;deletedAt:number;providerSessionID?:string};
 const terminal = (t:ChatTurn) => t.state !== 'running';
+/** How often live reply text is published to the journal while it streams. */
+const TEXT_EMIT_MS=250;
+/** How often a streaming turn is saved, so a host crash loses at most this much text. */
+const LIVE_SAVE_MS=1000;
+const BOUNDARY_SYSTEM_EVENTS=new Set(['task_started','task_notification','task_progress','task_updated','compact_boundary']);
+/** Provider events that complete a step (a message, a tool result, a child's status).
+ *  Stream deltas and status chatter are not boundaries: they never touch the disk. */
+function isStepBoundary(e:any){return e.type==='assistant'||e.type==='user'||e.type==='result'||e.type==='system'&&BOUNDARY_SYSTEM_EVENTS.has(e.subtype);}
 const hash = (s:string) => createHash('sha256').update(s).digest('hex');
 const idPattern = /^chat-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 function field(value:unknown,max:number,label:string,empty=true):string {
@@ -68,6 +76,14 @@ export class ChatSessions {
   private deleting=new Set<string>();
   private removals=new Set<Promise<unknown>>();
   private turnIndex=new Map<string,Map<number,string>>();
+  /** Parsed turn files, kept in step with saveTurn (the only writer). The app reloads an
+   *  open chat every second; re-reading and re-parsing up to 51 turn files each time was
+   *  steady load on the server thread. Callers must not mutate a turn without saving it. */
+  private turnCache=new Map<string,Map<string,ChatTurn>>();
+  /** The running turn of each chat, in memory between step-boundary saves. */
+  private live=new Map<string,{turn:ChatTurn;snapshot:()=>unknown;stop:()=>void}>();
+  /** Old turns projected from Claude's transcript: computed once, not on every reload. */
+  private legacyMemo=new Map<string,Promise<ChatTranscriptTurn[]>>();
   private closed=false;
   private closing?:Promise<void>;
   private ownerPath?:string;
@@ -137,17 +153,23 @@ export class ChatSessions {
   private async turns(id:string,page:{after?:number;before?:number;limit?:number}={}):Promise<ChatTurn[]>{
     const dir=join(this.dir(id),'turns');
     let index=this.turnIndex.get(id);
+    let cache=this.turnCache.get(id);if(!cache){cache=new Map();this.turnCache.set(id,cache);}
     if(!index){
       const names=(await readdir(dir)).filter(n=>/^[a-f0-9]{64}\.json$/.test(n));
       const all=await Promise.all(names.map(async name=>({name,turn:JSON.parse(await readFile(join(dir,name),'utf8')) as ChatTurn})));
+      for(const {name,turn} of all)cache.set(name,turn);
       index=new Map(all.map(({name,turn})=>[turn.sequence,name]));this.turnIndex.set(id,index);
     }
     let entries=[...index].filter(([seq])=>seq>(page.after??0)&&seq<(page.before??Infinity)).sort((a,b)=>a[0]-b[0]);
     if(page.limit)entries=entries.slice(-page.limit);
-    return Promise.all(entries.map(async([,name])=>JSON.parse(await readFile(join(dir,name),'utf8')) as ChatTurn));
+    return Promise.all(entries.map(async([,name])=>{
+      const hit=cache!.get(name);if(hit)return hit;
+      const turn=JSON.parse(await readFile(join(dir,name),'utf8')) as ChatTurn;cache!.set(name,turn);return turn;
+    }));
   }
   private async saveTurn(id:string,t:ChatTurn){
     const name=hash(t.requestID)+'.json';await atomic(join(this.dir(id),'turns',name),t);
+    let cache=this.turnCache.get(id);if(!cache){cache=new Map();this.turnCache.set(id,cache);}cache.set(name,structuredClone(t));
     let index=this.turnIndex.get(id);if(!index){index=new Map();this.turnIndex.set(id,index);}index.set(t.sequence,name);
   }
   private async receipt(id:string,requestID:string):Promise<ChatTurn|undefined>{
@@ -214,7 +236,8 @@ export class ChatSessions {
     if(this.runner.purge)await this.runner.purge(deletion.id,directory,deletion.providerSessionID);
     else await this.runner.interrupt?.(deletion.id);
     await rm(this.dir(deletion.id),{recursive:true,force:true});
-    this.turnIndex.delete(deletion.id);
+    this.turnIndex.delete(deletion.id);this.turnCache.delete(deletion.id);
+    for(const key of this.legacyMemo.keys())if(key.startsWith(deletion.id+'\n'))this.legacyMemo.delete(key);
   }
   async remove(id:string,revision:unknown){
     await this.ready;if(this.closed)throw new ChatError('Chat service is stopping',503);
@@ -272,14 +295,25 @@ export class ChatSessions {
     if(!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(before)||before<1)throw new ChatError('Invalid history page');
     // Metadata can advance during a read. Turn files are atomic, so each page
     // still contains only complete, ordered records with stable message ids.
-    const s=await this.load(id),turns=await this.turns(id,{before:Math.ceil(before/2)+1,limit:limit+1});
+    const s=await this.load(id),saved=await this.turns(id,{before:Math.ceil(before/2)+1,limit:limit+1});
+    // The running turn comes from memory: it is saved only at step boundaries.
+    const live=this.live.get(id);if(live)live.snapshot();
+    const turns=live?saved.map(t=>t.requestID===live.turn.requestID?live.turn:t):saved;
     const all=turns.flatMap(t=>[t.user,...(t.assistant.text?[t.assistant]:[])]).filter(m=>m.sequence<before);
     const messages=all.slice(-limit),first=messages[0]?.sequence??Infinity;
     const earliest=Math.min(...(this.turnIndex.get(id)?.keys()??[]))*2-1;
     const selected=turns.filter(t=>t.assistant.sequence>=first&&t.user.sequence<before);
     const directory=join(this.dir(id),'provider');
-    const imported=s.providerSessionID?await legacyChatTranscripts(directory,s.providerSessionID,selected):[];
+    const imported=s.providerSessionID?await this.legacy(id,directory,s.providerSessionID,selected):[];
     return {session:{...s,workingDirectory:directory},messages,hasMore:messages.length>0&&first>earliest,turns:selected.map(({requestID,sequence,state,error})=>({requestID,sequence,state,error})),transcript:[...selected.flatMap(t=>t.transcript?[t.transcript]:[]),...imported].sort((a,b)=>a.sequence-b.sequence)};
+  }
+  private legacy(id:string,directory:string,providerID:string,selected:ChatTurn[]){
+    const eligible=selected.filter(t=>!t.transcript&&!t.job&&!t.notice);
+    if(!eligible.length)return Promise.resolve([]);
+    const key=`${id}\n${providerID}\n${eligible.map(t=>t.requestID).join(',')}`;
+    let result=this.legacyMemo.get(key);
+    if(!result){result=legacyChatTranscripts(directory,providerID,selected);this.legacyMemo.set(key,result);result.catch(()=>this.legacyMemo.delete(key));}
+    return result;
   }
   async childMessages(id:string,childID:string){
     await this.ready;await this.load(id);
@@ -290,6 +324,10 @@ export class ChatSessions {
     if(s.providerSessionID){for(const turn of await legacyChatTranscripts(join(this.dir(id),'provider'),s.providerSessionID,await this.turns(id))){if(turn.childTranscripts[childID])return {id:childID,messages:turn.childTranscripts[childID]};}}
     throw new ChatError('Child agent transcript not found',404);
   }
+  /** Cheap existence check: one small metadata read, no history. Throws like `detail`. */
+  async assertExists(id:string){await this.ready;if(this.closed)throw new ChatError('Chat service is stopping',503);await this.load(id);}
+  /** The chat's display name from metadata alone (alerts need only this, not history). */
+  async chatName(id:string){await this.ready;return (await this.load(id)).name;}
   async jobReceipt(id:string,requestID:string){await this.ready;await this.load(id);return this.receipt(id,requestID);}
   async appendReminder(id:string,input:{requestID:string;name:string;text:string}){
     await this.ready;return this.locked(id,async()=>{
@@ -335,12 +373,22 @@ export class ChatSessions {
         const prompt=JSON.stringify({privateMemory:s.memory,...(notices.length?{recentReminders:notices}:{}),...(!s.providerStarted&&s.summary?{importedSummary:s.summary}:{}),...(previous?.length?{importedHistory:previous.map(t=>({user:t.user.text,assistant:t.assistant.text,state:t.state}))}:{}),...(turn.job?{scheduledJob:turn.job}:{}),currentMessage:turn.job?`${turn.user.text}\n\n${jobResultInstructions(turn.job.runID)}`:turn.user.text});
         if(prompt.length>320000)throw Error('This earlier conversation is too large to import automatically. Start a new chat; your full earlier history remains saved.');
         const transcript=new ChatTranscript(turn.requestID,this.now);
-        const saveTranscript=async(backgroundWorking?:boolean)=>{
+        /** Project the live transcript into `turn.transcript`; returns the turn's agents. */
+        const snapshot=()=>{
           const agents=turn.job?transcript.agents.map(agent=>({...agent,description:publicJobText(agent.description)||'Child agent',result:agent.result?publicJobText(agent.result)||null:null})):transcript.agents;
           turn.transcript={requestID:turn.requestID,sequence:turn.sequence,messages:turn.job?publicJobTranscript(transcript.messages):transcript.messages,agents,
             childTranscripts:turn.job?Object.fromEntries(Object.entries(transcript.childTranscripts).map(([id,rows])=>[id,publicJobTranscript(rows)])):transcript.childTranscripts};
+          return agents;
+        };
+        // What session.json last recorded, so a step boundary rewrites it only on change.
+        let savedAgents:string|undefined,savedBackground:boolean|undefined;
+        const saveTranscript=async(backgroundWorking?:boolean)=>{
+          const agents=snapshot(),agentsKey=JSON.stringify(agents.map(a=>[a.id,a.status,a.finishedAt]));
+          const sessionChanged=agentsKey!==savedAgents||backgroundWorking!==undefined&&backgroundWorking!==savedBackground;
           await this.locked(id,async()=>{
             await this.saveTurn(id,turn);
+            if(!sessionChanged)return;
+            savedAgents=agentsKey;if(backgroundWorking!==undefined)savedBackground=backgroundWorking;
             const latest=await this.load(id),ids=new Set(agents.map(a=>a.id));
             const wasBusy=latest.state==='working'||latest.backgroundWorking===true||latest.childAgents?.some(a=>a.status==='running')===true;
             latest.childAgents=[...(latest.childAgents??[]).filter(a=>!ids.has(a.id)),...agents];
@@ -350,6 +398,18 @@ export class ChatSessions {
             if(wasBusy!==busy)this.emit(id,'busy',{sid:id,busy});
           });
         };
+        // Live text reaches the journal at most every TEXT_EMIT_MS, not once per token.
+        let textTimer:ReturnType<typeof setTimeout>|undefined,textEmittedAt=0;
+        const emitText=()=>{
+          const wait=TEXT_EMIT_MS-(Date.now()-textEmittedAt);
+          if(wait>0){textTimer??=setTimeout(()=>{textTimer=undefined;textEmittedAt=Date.now();if(this.live.get(id)?.turn===turn)this.message(id,turn.assistant);},wait);return;}
+          textEmittedAt=Date.now();this.message(id,turn.assistant);
+        };
+        // A host crash keeps what reached disk. Save the running turn at most every
+        // LIVE_SAVE_MS while it streams, so a crash loses about a second of text.
+        let saveTimer:ReturnType<typeof setTimeout>|undefined;
+        const saveSoon=()=>{saveTimer??=setTimeout(()=>{saveTimer=undefined;if(this.live.get(id)?.turn===turn)void saveTranscript().catch(()=>{});},LIVE_SAVE_MS);};
+        this.live.set(id,{turn,snapshot,stop:()=>{clearTimeout(textTimer);textTimer=undefined;clearTimeout(saveTimer);saveTimer=undefined;}});
         const result=await this.runner.run({purpose:'reply',system,prompt,model:s.model,signal:abort.signal,
           native:{id:s.id,providerSessionID:s.providerSessionID,directory:join(this.dir(id),'provider'),resume:s.providerStarted===true,revision:s.revision,requestID:turn.requestID,jobMcpURL:this.options.jobMcpURL?.(id),
             onReady:async()=>{await this.locked(id,async()=>{const latest=await this.load(id);latest.providerStarted=true;latest.providerRevision=s.revision;await this.save(latest);});}},
@@ -358,10 +418,14 @@ export class ChatSessions {
             transcript.accept(event);
             const e=event as any;
             const background=turn.state!=='running'&&!e.parent_tool_use_id&&(e.type==='assistant'||e.type==='stream_event'||e.type==='result'||(e.type==='system'&&e.subtype==='task_notification'&&e.ambient!==true));
-            await saveTranscript(background?e.type!=='result':undefined);
+            const backgroundWorking=background?e.type!=='result':undefined;
+            // A streamed token stays in memory (detail() serves the running turn from
+            // `live`). Disk is written at step boundaries, or when background work starts.
+            if(isStepBoundary(e)||backgroundWorking!==undefined&&backgroundWorking!==savedBackground)await saveTranscript(backgroundWorking);
+            else if(e.type==='stream_event')saveSoon();
           },
           onWorkerStopped:async()=>{transcript.stop();await saveTranscript(false);},
-          onText:async text=>{if(abort.signal.aborted||turn.job)return;turn.assistant.text+=text;turn.assistant.ts=this.now();await this.saveTurn(id,turn);this.message(id,turn.assistant);}});
+          onText:async text=>{if(abort.signal.aborted||turn.job)return;turn.assistant.text+=text;turn.assistant.ts=this.now();emitText();saveSoon();}});
         if(abort.signal.aborted)throw Error('Stopped');
         if(!result.trim())throw Error('The provider returned no reply. Send a new message to try again.');
         if(turn.job){const parsed=parseJobResult(result,turn.job.runID);turn.jobDecision=parsed.decision;turn.assistant.text=parsed.report;}else turn.assistant.text=result;
@@ -391,8 +455,10 @@ export class ChatSessions {
       turn.assistant.text=result;turn.assistant.ts=this.now();turn.state='completed';
     }catch(error){turn.state=abort.signal.aborted?'interrupted':'failed';turn.error=abort.signal.aborted?'You stopped this reply.':error instanceof Error?error.message:String(error);}
     finally{
+      const live=this.live.get(id)?.turn===turn?this.live.get(id):undefined;
+      live?.stop();live?.snapshot();
       await this.locked(id,async()=>{
-        await this.saveTurn(id,turn);const latest=await this.load(id);delete latest.activeRequestID;
+        await this.saveTurn(id,turn);if(live&&this.live.get(id)===live)this.live.delete(id);const latest=await this.load(id);delete latest.activeRequestID;
         latest.state=turn.state==='failed'?'blocked':'idle';latest.error=turn.error;latest.lastActivityAt=this.now();latest.lastTurnState=turn.state as 'completed'|'failed'|'interrupted';
         if(turn.assistant.text)latest.lastMessage={id:turn.assistant.id,role:'assistant',kind:'text',text:turn.assistant.text,ts:turn.assistant.ts};await this.save(latest);
         if(turn.assistant.text)this.message(id,turn.assistant);this.emit(id,'busy',{sid:id,busy:latest.backgroundWorking===true||latest.childAgents?.some(a=>a.status==='running')===true});

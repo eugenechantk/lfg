@@ -29,6 +29,164 @@ struct ListHeaderToolbar<Header: View, Options: View>: ToolbarContent {
     }
 }
 
+/// Search and More as ONE navigation bar item: the iPad sidebar's header
+/// actions. As two items they could be folded into the bar's own "…" overflow
+/// on a narrow sidebar: on an iPad mini Search vanished, and More became a
+/// blank overflow row that opened the real menu only on a second tap
+/// (2026-11-09). One item cannot be split, and its Menu opens on the first tap.
+struct SidebarHeaderActions<Options: View>: View {
+    let searchLabel: String
+    let searchIdentifier: String
+    var onSearch: (() -> Void)?
+    @ViewBuilder var options: () -> Options
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let onSearch {
+                Button(action: onSearch) {
+                    BoardGlyph(kind: .search, lineWidth: 2).frame(width: 21, height: 21)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(searchLabel)
+                .accessibilityIdentifier(searchIdentifier)
+            }
+            options()
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .foregroundStyle(Color(.label))
+        .padding(.horizontal, 2)
+        .glassOrRaised(in: Capsule(), interactive: true)
+    }
+}
+
+/// Insets shared by the chrome that sits inside the iPad sidebar.
+enum SidebarMetrics {
+    /// From the sidebar's visible edges: the floating card's where iPadOS
+    /// floats it, the column's where it tiles it flat. The sidebar list is
+    /// pinned to that area (`containerRelativeFrame`), so one inset reads the
+    /// same in both.
+    static let margin: CGFloat = 16
+}
+
+extension View {
+    /// The header of a list that may be the iPad sidebar: `ListHeaderToolbar`,
+    /// or in the sidebar the host status plus one `SidebarHeaderActions` item.
+    func listHeaderChrome<Header: View, Options: View>(
+        inSidebar: Bool, shown: Bool = true, title: String = "",
+        searchLabel: String, searchIdentifier: String, onSearch: (() -> Void)?,
+        @ViewBuilder header: @escaping () -> Header,
+        @ViewBuilder options: @escaping () -> Options
+    ) -> some View {
+        self
+            .toolbar(.visible, for: .navigationBar)
+            .navigationTitle(shown ? "" : title)
+            .toolbar {
+                if shown {
+                    if inSidebar {
+                        SidebarHeaderToolbar(header: header) {
+                            SidebarHeaderActions(searchLabel: searchLabel, searchIdentifier: searchIdentifier,
+                                                 onSearch: onSearch, options: options)
+                        }
+                    } else {
+                        ListHeaderToolbar(searchLabel: searchLabel, searchIdentifier: searchIdentifier,
+                                          onSearch: onSearch, header: header, options: options)
+                    }
+                }
+            }
+    }
+
+    /// The iPad sidebar reads as a raised surface beside the detail, so it
+    /// never blends into it.
+    ///
+    /// Apple floats a sidebar above content (HIG, Sidebars). iPadOS 26 gives
+    /// the column the elevated level when it draws the sidebar as a floating
+    /// card or slides it in over the detail, and elevated `systemBackground` is
+    /// #1C1C1E in dark mode. But an iPad mini on iPadOS 26.2 also tiled the
+    /// column flat at the base level: pure black beside the black transcript,
+    /// with no edge at all (2026-11-09). Pinning the level makes every surface
+    /// in the list — its background, rows and edge fades — resolve the raised
+    /// colour in every mode. Apply it to the list itself: the level is set on
+    /// the controller hosting the view it is attached to.
+    @ViewBuilder
+    func sidebarSurface(_ enabled: Bool) -> some View {
+        if enabled {
+            self.background(ElevatedLevelAnchor().frame(width: 0, height: 0).accessibilityHidden(true))
+        } else {
+            self
+        }
+    }
+
+    /// A hairline on the sidebar column's trailing edge. Light mode has no
+    /// raised colour (both levels are white), so this is its edge. Where
+    /// iPadOS floats the sidebar as a card, the card hides the column's outer
+    /// 10pt and the line with it; it shows only on a flat column.
+    func sidebarEdge(_ enabled: Bool) -> some View {
+        modifier(SidebarEdge(enabled: enabled))
+    }
+}
+
+private struct SidebarHeaderToolbar<Header: View, Actions: View>: ToolbarContent {
+    @ViewBuilder var header: () -> Header
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            ToolbarItem(placement: .topBarLeading) { header() }
+                .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .topBarTrailing) { actions() }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { header() }
+            ToolbarItem(placement: .topBarTrailing) { actions() }
+        }
+    }
+}
+
+private struct SidebarEdge: ViewModifier {
+    let enabled: Bool
+    @Environment(\.displayScale) private var displayScale
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .trailing) {
+            if enabled {
+                Rectangle().fill(Color(.separator))
+                    .frame(width: 1 / max(displayScale, 1))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Sets the elevated interface level on the view controller hosting the
+/// sidebar list. SwiftUI has no environment value for the level, but it
+/// resolves system colours with its hosting controller's traits.
+private struct ElevatedLevelAnchor: UIViewRepresentable {
+    func makeUIView(context: Context) -> AnchorView { AnchorView() }
+    func updateUIView(_ view: AnchorView, context: Context) {}
+
+    final class AnchorView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var responder: UIResponder? = next
+            while let current = responder, !(current is UIViewController) { responder = current.next }
+            // Only a column or stack root. Never the app's root controller,
+            // which would raise the transcript with the list.
+            // Reading an override that was never set raises an assertion, so
+            // test for it with `contains` first.
+            guard let controller = responder as? UIViewController,
+                  controller.navigationController != nil,
+                  !controller.traitOverrides.contains(UITraitUserInterfaceLevel.self) else { return }
+            controller.traitOverrides.userInterfaceLevel = .elevated
+        }
+    }
+}
+
 struct ListOptionsLabel: View {
     let title: String
     var body: some View {

@@ -17,13 +17,13 @@ async function fixture() {
   const run = (await store.claim(task.id, 2000, true))!;
   await store.record(run.id, { sessionId: "session", status: "incomplete", finishedAt: 3000,
     outcome: { status: "incomplete", summary: "Old checklist." }, summary: "Original report.", error: "Old checklist." });
-  let busy = false, prompt: unknown, text: string;
+  let busy = false, runningBackgroundProcessCount = 0, prompt: unknown, text: string;
   const report = (status = "completed", id = run.id) => `Reviewed report.\n<lfg_task_result>${JSON.stringify({ run_id: id, status, summary: "Substantial useful work verified." })}</lfg_task_result>`;
   text = report();
   const calls: string[] = [];
   const call = async (path: string): Promise<any> => {
     calls.push(path);
-    if (path === "/api/sessions") return { sessions: [{ sessionId: "session", busy, prompt }] };
+    if (path === "/api/sessions") return { sessions: [{ sessionId: "session", busy, prompt, runningBackgroundProcessCount }] };
     if (path.includes("/messages")) return { messages: [{ role: "assistant", kind: "text", text }] };
     throw Error("Unexpected external call: " + path);
   };
@@ -34,7 +34,8 @@ async function fixture() {
       method: "POST", body: JSON.stringify({ reason }) }));
   return { dir, store, task, run, runtime, route, calls, report, request,
     text: (value: string) => { text = value; }, busy: (value: boolean) => { busy = value; },
-    prompt: (value: unknown) => { prompt = value; } };
+    prompt: (value: unknown) => { prompt = value; },
+    background: (value: number) => { runningBackgroundProcessCount = value; } };
 }
 
 test("review applies a late verdict, exposes it in the list, and preserves original history and scheduling", async () => {
@@ -93,6 +94,16 @@ test("busy, waiting and active runs cannot be reviewed", async () => {
   await f.store.record(f.run.id, { status: "running" });
   const active = await f.store.read(); expect((await f.request())!.status).toBe(409);
   expect(await f.store.read()).toEqual(active);
+});
+
+test("outcome review waits for background shells without changing saved history", async () => {
+  const f = await fixture(); const before = await f.store.read();
+  f.background(1);
+  expect((await f.request())!.status).toBe(409);
+  expect(await f.store.read()).toEqual(before);
+  f.background(0);
+  expect((await f.request())!.status).toBe(200);
+  expect((await f.store.read()).runs[0]!.status).toBe("succeeded");
 });
 
 test("task/run mismatches are rejected and the MCP review tool uses the same validated route", async () => {

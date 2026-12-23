@@ -22,3 +22,21 @@ test('chat-scoped MCP creates both job actions, retains schedule receipts and re
  const wire=JSON.parse(apnsBody({title:'Reminder',body:'Review',sid:a.id,kind:'job',notificationId:'event',hostId:'host',session:{id:a.id,kind:'chat'}}));expect(wire.sid).toBe(a.id);expect(wire.notificationId).toBe('event');expect(wire.aps.alert.body).toBe('Review');expect(wire.session.kind).toBe('chat');
  }finally{await jobs.close();await chats.close();await rm(root,{recursive:true,force:true});}
 });
+
+test('chat MCP handshake checks only that the chat exists: no job list, no chat history',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'jobs-api-handshake-')),chats=new ChatSessions(join(root,'chats'),{run:async()=>''});const jobs=new ChatJobs(join(root,'jobs.json'),chats);
+ try{
+  const route=chatJobRoutes(jobs,undefined,chats);
+  const a=await chats.create({name:'A'});
+  // Every worker start runs this handshake; history or job reads here made it cost seconds.
+  (chats as any).detail=async()=>{throw Error('detail must not run during the MCP handshake');};
+  (jobs as any).list=async()=>{throw Error('the job list must not load during the MCP handshake');};
+  const rpc=async(chat:string,method:string,params:any={})=>route(new Request(`http://test/api/chat-jobs/mcp/${chat}`,{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}));
+  const init=await rpc(a.id,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test',version:'0'}});
+  expect(init!.status).toBe(200);expect(((await init!.json()) as any).result.serverInfo.name).toBe('lfg-durable-jobs');
+  const list=await rpc(a.id,'tools/list');expect(list!.status).toBe(200);
+  const names=((await list!.json()) as any).result.tools.map((t:any)=>t.name);expect(names).toContain('create_job');expect(names).toContain('update_chat_profile');
+  const missing=await rpc('chat-00000000-0000-4000-8000-000000000000','initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test',version:'0'}});
+  expect(missing!.status).toBe(404);
+ }finally{await jobs.close();await chats.close();await rm(root,{recursive:true,force:true});}
+});

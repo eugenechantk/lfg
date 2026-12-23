@@ -271,3 +271,13 @@ extension ShareCaptureTests {
         #expect(result.status == .uncertain)
     }
 }
+
+extension ShareCaptureTests {
+    @Test func draftOpensOnAFreshLineUnderTheLinkAndSendingTrimsIt() {
+        #expect(ShareDraft.typingLine("https://example.com/a") == "https://example.com/a\n")
+        #expect(ShareDraft.typingLine("quote\nhttps://example.com/a\n\n  ") == "quote\nhttps://example.com/a\n")
+        #expect(ShareDraft.typingLine("   ") == "")
+        let job = ShareJob(host: host, sessionID: "s", recipientTitle: "S", text: ShareDraft.typingLine("https://example.com/a"))
+        #expect(job.message == "https://example.com/a")
+    }
+}

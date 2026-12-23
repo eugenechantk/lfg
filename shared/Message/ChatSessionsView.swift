@@ -81,8 +81,16 @@ struct ChatSessionsView: View {
         .modifier(ChatAppearance())
         #if os(iOS)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { chatWindowSize = $0 }
+        // The list button in a docked file's header is the only sidebar
+        // control while a file is docked (the navigation bar is hidden), so it
+        // must hide the list as well as show it.
         .environment(\.filePaneNavigation, FilePaneNavigation(windowSize: chatWindowSize,
-            showList: { sidebarBinding.wrappedValue = .doubleColumn }))
+            listVisible: usesSplit && sidebarBinding.wrappedValue != .detailOnly,
+            toggleList: { [sidebarBinding] in
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    sidebarBinding.wrappedValue = sidebarBinding.wrappedValue == .detailOnly ? .doubleColumn : .detailOnly
+                }
+            }))
         #endif
         #if os(macOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
@@ -135,6 +143,7 @@ struct ChatSessionsView: View {
         NavigationSplitView(columnVisibility: sidebarBinding) {
             chatList
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+                .sidebarEdge(true)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack {
@@ -193,20 +202,19 @@ struct ChatSessionsView: View {
         }
         .background(listCanvas)
         #if os(iOS)
-        .listScrollChrome(footer: listFooter)
-        .navigationTitle("")
+        .listScrollChrome(footer: listFooter, inSidebar: usesSplit)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+        .listHeaderChrome(inSidebar: usesSplit, searchLabel: "Search chats", searchIdentifier: "chat_search", onSearch: {
+            showingSearch.toggle(); if !showingSearch { query = "" }
+        }) {
+            if let connectionHeader { connectionHeader(listWidth) }
+            else { hostStrip }
+        } options: {
+            chatOptions
+        }
+        .sidebarSurface(usesSplit)
         .toolbar {
-            ListHeaderToolbar(searchLabel: "Search chats", searchIdentifier: "chat_search", onSearch: {
-                showingSearch.toggle(); if !showingSearch { query = "" }
-            }) {
-                if let connectionHeader { connectionHeader(listWidth) }
-                else { hostStrip }
-            } options: {
-                chatOptions
-            }
             if showsCreateInToolbar {
                 ToolbarItem(placement: .primaryAction) {
                     ListCreateButton(title: "New chat", identifier: "chat_create") { createChat() }
@@ -776,9 +784,10 @@ struct ChatSessionScreen: View {
         loadFileHistory()
     }
     private var filePaneHeader: some View {
-        ConversationPaneHeader(listTitle: "Show chats", listIdentifier: "chat_file_show_list",
+        ConversationPaneHeader(listTitle: paneNavigation.listVisible ? "Hide chats" : "Show chats",
+            listIdentifier: "chat_file_show_list",
             optionsTitle: "Chat settings", optionsIdentifier: "chat_file_options",
-            onShowList: paneNavigation.showList, onOptions: { showingSettings = true }) {
+            onShowList: paneNavigation.toggleList, onOptions: { showingSettings = true }) {
             SessionTitleBarContent(title: record?.name ?? "Chat", status: conversationStatus,
                 queued: workspace.queued(for: sessionID).filter { $0.failure == nil }.count,
                 hostLabel: effectiveHost.name, project: nil,
@@ -985,6 +994,8 @@ struct ChatSessionScreen: View {
                             .frame(width: isDesktop ? 26 : isTablet ? 32 : 34, height: isDesktop ? 26 : isTablet ? 32 : 34).background(ChatColors.blue, in: Circle())
                     }.buttonStyle(.plain)
                         .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Send message (⌘Return)")
                         .opacity(!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 0.4)
                         .accessibilityLabel("Send message").accessibilityIdentifier("chat_send")
             }
@@ -1011,6 +1022,12 @@ struct ChatSessionScreen: View {
                     .accessibilityIdentifier("chat_pending_empty_transcript")
             }
         } else {
+            #if os(macOS)
+            MacMarkdownTranscript(sessionID: sessionID, messages: messages,
+                workingDirectory: record?.workingDirectory, host: effectiveHost, hasMore: hasMore, loadingOlder: loadingOlder,
+                topInset: topInset, followsReply: $followsReply, onOlder: { Task { await older() } })
+                .accessibilityIdentifier("chat_transcript")
+            #else
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: isDesktop ? 11 : 14) {
@@ -1038,18 +1055,6 @@ struct ChatSessionScreen: View {
                                 ToolStepGroupView(group: group, cwd: record?.workingDirectory, followsStep: item.followsStep) { title, text in
                                     toolOutput = ChatToolOutput(title: title, text: text)
                                 }
-                            }
-                        }
-                        #else
-                        ForEach(messages) { message in
-                            if message.role == "user" {
-                                HStack {
-                                    Spacer(minLength: 0)
-                                    userMessage(message)
-                                }.id(message.id)
-                            } else {
-                                assistantText(message.text).foregroundStyle(ChatColors.ink).lineSpacing(isDesktop ? 2 : 4)
-                                    .frame(maxWidth: .infinity, alignment: .leading).id(message.id)
                             }
                         }
                         #endif
@@ -1097,14 +1102,8 @@ struct ChatSessionScreen: View {
                 .onChange(of: sessionMessages) { _, _ in if followsReply { followNewest() } }
                 #endif
             }
+            #endif
         }
-    }
-    @ViewBuilder private func assistantText(_ text: String) -> some View {
-        #if canImport(MarkdownUI)
-        Markdown(text).textSelection(.enabled).markdownTextStyle { FontSize(isDesktop ? 13 : 17) }
-        #else
-        Text(.init(text)).font(.system(size: isDesktop ? 13 : 17)).textSelection(.enabled)
-        #endif
     }
     private func changeModel(_ model: String) async {
         guard let record else { return }
@@ -1134,14 +1133,6 @@ struct ChatSessionScreen: View {
             if draft.isEmpty { draft = text }
             self.error = "Couldn’t save this message on your device. \(error.localizedDescription)"
         }
-    }
-    private func userMessage(_ message: ChatMessageRecord) -> some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            Text(message.text).font(.system(size: isDesktop ? 13 : 17)).lineSpacing(isDesktop ? 1 : 2)
-                .foregroundStyle(ChatColors.hex(0xF2F2F7)).textSelection(.enabled)
-                .padding(.horizontal, isDesktop ? 11 : 14).padding(.vertical, isDesktop ? 7 : 10)
-                .background(ChatColors.userBubble, in: RoundedRectangle(cornerRadius: isDesktop ? 15 : 20))
-        }.frame(maxWidth: isDesktop ? 278 : 290, alignment: .trailing)
     }
     private func stop() async {
         do { try await client.interrupt(sessionID); await poll() }

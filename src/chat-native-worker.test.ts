@@ -9,10 +9,16 @@ import {isChatRuntimePid,isChatProviderSession} from './chat-claude';
 async function fixture(idleMs=10000){
  const root=await mkdtemp(join(tmpdir(),'chat-worker-')),executable=join(root,'fake-claude');
  await writeFile(executable,`#!${process.execPath}
-import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
+import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
 appendFileSync('launches.jsonl',JSON.stringify(process.argv.slice(2))+'\\n');
 let buffer='';for await(const chunk of Bun.stdin.stream()){buffer+=new TextDecoder().decode(chunk);let end;while((end=buffer.indexOf('\\n'))>=0){let line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!line.trim())continue;
-const message=JSON.parse(line),p=JSON.parse(message.message.content),sid=message.session_id;
+const raw=JSON.parse(line);
+if(raw.message.content==='/compact'){
+ const out=e=>console.log(JSON.stringify({...e,session_id:raw.session_id}));appendFileSync('compactions.txt','compact\\n');
+ const finish=()=>{out({type:'system',subtype:'status',status:'compacting'});out({type:'system',subtype:'compact_boundary',compact_metadata:{trigger:'manual',pre_tokens:200000,post_tokens:12000}});out({type:'user',message:{role:'user',content:'COMPACT_SUMMARY'}});out({type:'result',subtype:'success',result:''});};
+ if(existsSync('slow-compact'))setTimeout(finish,600);else finish();continue;
+}
+const message=raw,p=JSON.parse(message.message.content),sid=message.session_id;
 const emit=e=>console.log(JSON.stringify({...e,session_id:sid}));
 emit({type:'system',subtype:'init',tools:['Read','Write','Edit','Bash','Skill','mcp__probe__echo'],mcp_servers:[{name:'probe',status:'connected'}]});
 if(p.currentMessage==='tool'){
@@ -31,6 +37,15 @@ if(p.currentMessage==='tool-wait'){
  const child=Bun.spawn([process.execPath,'-e',"setTimeout(()=>{},60000)"],{stdin:'ignore',stdout:'ignore',stderr:'ignore'});
  writeFileSync('tool-child.pid',String(child.pid));
  emit({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Tool running'}}});continue;
+}
+if(p.currentMessage==='big-context'||p.currentMessage==='small-context'){
+ const big=p.currentMessage==='big-context';
+ emit({type:'assistant',message:{id:'ctx-'+Date.now(),content:[{type:'text',text:'Context reply'}],usage:{input_tokens:3,cache_read_input_tokens:big?190000:9000,cache_creation_input_tokens:big?10000:1000}}});
+ emit({type:'result',subtype:'success',result:'Context reply'});continue;
+}
+if(p.currentMessage==='stream-500'){
+ for(let i=0;i<500;i++)emit({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'word '}}});
+ setTimeout(()=>{emit({type:'assistant',message:{id:'long-reply',content:[{type:'text',text:'word '.repeat(500)}]}});emit({type:'result',subtype:'success',result:'word '.repeat(500)});},400);continue;
 }
 if(p.currentMessage==='partial'){emit({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Partial reply'}}});continue;}
 if(p.currentMessage.startsWith('agent-wait')){
@@ -207,7 +222,13 @@ const chats=new ChatSessions(${JSON.stringify(join(f.root,'store'))},new NativeC
 const s=await chats.create({name:'Crash probe'});
 await chats.send(s.id,{requestID:'saved',text:'Remember cedar'});await chats.settled(s.id);
 await chats.send(s.id,{requestID:'interrupted',text:'partial'});
-while((await chats.detail(s.id)).messages.length<4)await Bun.sleep(10);
+// The running turn is saved about once a second (not per token): wait until the partial
+// reply is on disk, which is what a crash keeps.
+const turnsDir=${JSON.stringify(join(f.root,'store'))}+'/'+s.id+'/turns';
+const {readdir,readFile}=await import('node:fs/promises');
+const onDisk=async()=>{for(const n of await readdir(turnsDir))if((await readFile(turnsDir+'/'+n,'utf8')).includes('Partial reply'))return true;return false;};
+const waitStart=Date.now();while(!(await onDisk()))await Bun.sleep(10);
+if(Date.now()-waitStart>2500)throw Error('partial reply took over 2.5 s to reach disk');
 console.log(JSON.stringify({id:s.id}));setInterval(()=>{},1000);
 `);
   child=Bun.spawn([process.execPath,script],{stdin:'ignore',stdout:'pipe',stderr:'pipe'});
@@ -221,4 +242,57 @@ console.log(JSON.stringify({id:s.id}));setInterval(()=>{},1000);
   const next=await send(recovered,id,'Recall after crash');expect(next.messages.at(-1)!.text).toContain('Remember cedar');
   expect(next.session.providerSessionID).toBe(restored.session.providerSessionID!);
  }finally{child?.kill('SIGKILL');await recovered?.close();await f.close();}
+});
+
+test('a streamed reply is saved at step boundaries, not once per token, and the open chat still shows it live',async()=>{
+ const f=await fixture();try{
+  const s=await f.chats.create({name:'Scout'});
+  let writes=0;const chats=f.chats as any,save=chats.saveTurn.bind(chats);chats.saveTurn=(...a:any[])=>{writes++;return save(...a);};
+  await f.chats.send(s.id,{requestID:'long',text:'stream-500'});
+  // While the reply streams, detail() serves the running turn from memory.
+  let live='';
+  for(let n=0;n<300&&live.length<2500;n++){const d=await f.chats.detail(s.id);live=d.messages.filter(m=>m.role==='assistant').at(-1)?.text??'';if(live.length<2500)await Bun.sleep(5);}
+  expect(live).toBe('word '.repeat(500));
+  expect((await f.chats.detail(s.id)).session.state).toBe('working');
+  await f.chats.settled(s.id);
+  expect((await f.chats.detail(s.id)).messages.at(-1)!.text).toBe('word '.repeat(500));
+  // Before: two turn-file writes per token (over 1,000 here). Now: start, boundaries, end.
+  expect(writes).toBeLessThan(12);
+ }finally{await f.close();}
+});
+
+const providerFile=(f:{root:string},id:string,name:string)=>readFile(join(f.root,'store',id,'provider',name),'utf8').catch(()=>'');
+const lines=(text:string)=>text.trim()?text.trim().split('\n').length:0;
+async function until(check:()=>Promise<boolean>,ms=3000){const end=Date.now()+ms;while(!(await check())){if(Date.now()>end)throw Error('condition not reached');await Bun.sleep(10);}}
+
+test('a long chat is compacted when its worker goes idle, then the worker stops; compaction never shows in the chat',async()=>{
+ const f=await fixture(150);try{
+  const s=await f.chats.create({name:'Scout'});await send(f.chats,s.id,'big-context');
+  await until(async()=>lines(await providerFile(f,s.id,'compactions.txt'))===1);
+  await until(async()=>!(await providerFile(f,s.id,'worker.json')));
+  const d=await f.chats.detail(s.id);
+  expect(d.messages.map(m=>m.text).join('\n')).not.toContain('COMPACT_SUMMARY');
+  expect(d.messages.at(-1)!.text).toBe('Context reply');expect(d.session.state).toBe('idle');
+  // The next message resumes in a new worker as before.
+  expect((await send(f.chats,s.id,'small-context')).messages.at(-1)!.text).toBe('Context reply');
+  expect(lines(await providerFile(f,s.id,'launches.jsonl'))).toBe(2);
+ }finally{await f.close();}
+});
+test('a short chat is not compacted when its worker goes idle',async()=>{
+ const f=await fixture(150);try{
+  const s=await f.chats.create({name:'Scout'});await send(f.chats,s.id,'small-context');
+  await until(async()=>!(await providerFile(f,s.id,'worker.json')));await Bun.sleep(100);
+  expect(lines(await providerFile(f,s.id,'compactions.txt'))).toBe(0);
+ }finally{await f.close();}
+});
+test('a message sent during idle compaction waits for it and reuses the compacted worker',async()=>{
+ const f=await fixture(150);try{
+  const s=await f.chats.create({name:'Scout'});await send(f.chats,s.id,'big-context');
+  await writeFile(join(f.root,'store',s.id,'provider','slow-compact'),'');
+  await until(async()=>lines(await providerFile(f,s.id,'compactions.txt'))===1);
+  const d=await send(f.chats,s.id,'small-context','during-compaction');
+  expect(d.messages.at(-1)!.text).toBe('Context reply');
+  expect(d.messages.map(m=>m.text).join('\n')).not.toContain('COMPACT_SUMMARY');
+  expect(lines(await providerFile(f,s.id,'launches.jsonl'))).toBe(1);
+ }finally{await f.close();}
 });

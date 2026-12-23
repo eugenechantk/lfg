@@ -6,7 +6,11 @@ Message opens lasting chat sessions. Each chat owns its instructions, private me
 
 The owning LFG host keeps a native Claude Code conversation using its existing authentication. A headless worker receives new messages over stdin and streams responses over stdout. It needs no tmux pane, terminal window, or Space.
 
-Each chat saves a provider session ID and a private working directory. The host keeps the worker warm between turns. After three idle minutes it releases the worker; the next message resumes the same saved provider conversation. Host replacement also resumes that identity.
+Each chat saves a provider session ID and a private working directory. The host keeps the worker warm between turns. After three idle minutes it releases the worker; the next message resumes the same saved provider conversation. Host replacement also resumes that identity. If the conversation's context is at least 150,000 tokens when the worker goes idle, the host first sends Claude `/compact` and releases the worker after it finishes. Otherwise Claude compacts in the middle of the next reply (63 s for a 367,000-token chat), and every cold start re-reads the whole uncached context. Compaction output belongs to no turn and never appears in the chat. A message sent during compaction waits for it (at most 180 s) and then uses the same worker.
+
+Workers inherit the host process's scheduling priority. The host must not run at macOS Background priority: under it, a chat worker took 23 s to start its first turn instead of 2 s. The Pro's launchd agent `com.eugene.lfg-host` therefore uses `ProcessType = Interactive`.
+
+The worker's chat tool server (`lfg-durable-jobs`) answers Claude's start-up handshake (initialize, tools/list) by checking only that the chat exists. Tools load jobs and history when they are called.
 
 Durable chats use Claude Code's built-in tools, shell commands, file tools, configured MCP servers, skills and plugins. The worker loads the host's normal configuration and environment, like LFG's managed coding sessions. It uses the same full-permission mode (`--dangerously-skip-permissions`); managed host policy can still restrict capabilities. Interactive permission prompts have no client UI and are denied rather than left waiting. MCP services that need login must already be authenticated on the host.
 
@@ -22,7 +26,7 @@ Graceful host shutdown closes workers and their process groups, including ordina
 
 Records live under `LFG_DATA/chat-sessions`, normally `~/.lfg/chat-sessions`.
 
-Each chat has one metadata file, separate turn files, and a private provider directory. Metadata records the provider conversation ID and applied settings revision. A turn contains a stable request ID, ordered user and assistant messages, and a completion state. Streaming updates only the active turn file. History pages read a bounded set of turn files using an index built at startup.
+Each chat has one metadata file, separate turn files, and a private provider directory. Metadata records the provider conversation ID and applied settings revision. A turn contains a stable request ID, ordered user and assistant messages, and a completion state. Streaming updates only the active turn file, and not once per token: it is written at step boundaries (a complete assistant message, a tool result, a child-agent status change, the turn's end) and at most once a second while text streams. Between writes, `detail` serves the running turn from memory, and live text reaches the journal at most four times a second. History pages read a bounded set of turn files using an index built at startup; parsed turns stay cached in memory, kept current by the only writer.
 
 Standing instructions control future replies. Editable memory notes hold facts and preferences. A native provider manages its conversation context and compaction. LFG keeps the full original user-visible history independently. New turns carry current memory and new input, rather than reconstructing that history.
 
@@ -34,7 +38,7 @@ Earlier LFG-only chats import their saved summary plus unsummarized turns once. 
 
 One host process owns a chat store. A second live owner cannot open it. Acceptance hosts must use separate `LFG_DATA` directories.
 
-After a host crash, the replacement marks unfinished turns interrupted and publishes an idle event. It keeps partial text and request receipts. It never automatically repeats an interrupted request. A confirmed repeated request returns its existing receipt. Reusing that identifier with different text fails.
+After a host crash, the replacement marks unfinished turns interrupted and publishes an idle event. It keeps the partial text that reached disk (all but about the last second) and request receipts. It never automatically repeats an interrupted request. A confirmed repeated request returns its existing receipt. Reusing that identifier with different text fails.
 
 Stop cancels the active provider process group. The conversation remains available for the next message. Completed file changes and remote tool actions are not rolled back. Intentionally detached background jobs are outside that process group.
 

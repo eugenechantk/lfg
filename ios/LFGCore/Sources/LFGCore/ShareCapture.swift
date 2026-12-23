@@ -77,6 +77,15 @@ public struct ShareSections: Sendable {
     public var isEmpty: Bool { recent.isEmpty && sessions.isEmpty && chats.isEmpty }
 }
 
+/// The draft the text field opens with: the shared text, then one empty line
+/// so typing starts under the link instead of on its end. Sending trims it.
+public enum ShareDraft {
+    public static func typingLine(_ text: String) -> String {
+        let body = String(text.reversed().drop(while: { $0.isWhitespace }).reversed())
+        return body.isEmpty ? "" : body + "\n"
+    }
+}
+
 public struct ShareConfiguration: Codable, Sendable {
     public var hosts: [Host]
     public var recipients: [ShareRecipient]

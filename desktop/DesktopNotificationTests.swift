@@ -23,6 +23,7 @@ enum DesktopNotificationTests {
         let done = tracker.observe([item()], now: 1)
         try check(done.count == 1 && done.first?.kind == .finished, "busy to idle emits finished")
         try check(done.first?.title == "✅ Test session" && done.first?.body == "The agent finished its turn.", "finished copy matches phone")
+        try check(done.first?.bannerTitle == "✅ Test session · pro", "computer shares the title line")
         try check(tracker.observe([item(), item()], now: 2).isEmpty, "duplicate rows and polls do not repeat")
         try check(tracker.observe([item(busy: true, prompt: true)], now: 3).isEmpty, "late prompt waits for cooldown")
         let question = tracker.observe([item(busy: true, prompt: true)], now: 11)

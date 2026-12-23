@@ -179,6 +179,9 @@ struct DesktopSessionNotification {
             .first { !$0.isEmpty }!
         return (kind == .finished ? AlertStatus.completed : .needsInput).title(Self.clip(name, limit: 48))
     }
+    /// The banner's one title line: the computer rides after the session title,
+    /// so the alert has no separate subtitle line just for it.
+    var bannerTitle: String { "\(title) · \(item.hostLabel)" }
     var body: String {
         if let custom { return "\(custom.label): \(custom.message)" }
         if kind == .finished, let last = item.session.last, last.role == "assistant", last.kind == "text",
@@ -310,8 +313,7 @@ final class DesktopNotificationController: NSObject, ObservableObject, UNUserNot
 
     func post(_ note: DesktopSessionNotification) {
         let content = UNMutableNotificationContent()
-        content.title = note.title
-        content.subtitle = note.item.hostLabel
+        content.title = note.bannerTitle
         content.body = note.body
         content.sound = .default
         content.userInfo = note.target.userInfo

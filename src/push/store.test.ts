@@ -64,3 +64,19 @@ describe("device store (SC4)", () => {
     expect(list.map((d) => d.token)).toEqual(["b"]);
   });
 });
+
+describe("stale device pruning", () => {
+  test("drops only devices not seen for 60 days and keeps the rest untouched", async () => {
+    const s = await store();
+    const day = 86_400_000, now = 1_000 * day;
+    const devices = [
+      { token: "fresh", platform: "ios", env: "production", owner: null, createdAt: now - 400 * day, lastSeenAt: now - 1 * day },
+      { token: "edge", platform: "ios", env: "production", owner: null, createdAt: now - 400 * day, lastSeenAt: now - 59 * day },
+      { token: "stale", platform: "ios", env: "sandbox", owner: null, createdAt: now - 400 * day, lastSeenAt: now - 61 * day },
+    ];
+    await Bun.write(process.env.LFG_PUSH_STORE!, JSON.stringify(devices));
+    expect(await s.pruneStaleDevices(s.STALE_DEVICE_MS, now)).toBe(1);
+    expect((await s.listDevices()).map((d) => d.token)).toEqual(["fresh", "edge"]);
+    expect(await s.pruneStaleDevices(s.STALE_DEVICE_MS, now)).toBe(0);
+  });
+});

@@ -285,6 +285,7 @@ public struct ScheduledTaskRecord: Decodable, Identifiable, Hashable, Sendable {
     public var cwd: String
     public var agent: String
     public var model: String?
+    public var effort: String?
     public var schedule: ScheduledTaskSchedule
     public var enabled: Bool
     public var nextRunAt: Double?
@@ -316,7 +317,7 @@ public struct ScheduledTaskRecord: Decodable, Identifiable, Hashable, Sendable {
     public var notificationState: String?
     public var notificationError: String?
     public var isChatTask: Bool { action == "chat" || action == "notify" }
-    enum CodingKeys: String, CodingKey { case id, name, prompt, cwd, agent, model, schedule, enabled, nextRunAt, retryAt, retryOfRunId, retryAutomatic, scheduleDelayMs, lastRunAt, cancelledAt, currentRun, lastRun, recentRuns, runCount, upcomingRuns, consecutiveFailures, succeededCount, pausedAt, scheduledRunCount, updatedAt, editSessionId, action, chatId, revision, notification, stopOnNotify, notificationState, notificationError }
+    enum CodingKeys: String, CodingKey { case id, name, prompt, cwd, agent, model, effort, schedule, enabled, nextRunAt, retryAt, retryOfRunId, retryAutomatic, scheduleDelayMs, lastRunAt, cancelledAt, currentRun, lastRun, recentRuns, runCount, upcomingRuns, consecutiveFailures, succeededCount, pausedAt, scheduledRunCount, updatedAt, editSessionId, action, chatId, revision, notification, stopOnNotify, notificationState, notificationError }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -325,6 +326,7 @@ public struct ScheduledTaskRecord: Decodable, Identifiable, Hashable, Sendable {
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? ""
         agent = try c.decodeIfPresent(String.self, forKey: .agent) ?? "claude"
         model = try c.decodeIfPresent(String.self, forKey: .model)
+        effort = try c.decodeIfPresent(String.self, forKey: .effort)
         schedule = try c.decodeIfPresent(ScheduledTaskSchedule.self, forKey: .schedule) ?? .init()
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         nextRunAt = try c.decodeIfPresent(Double.self, forKey: .nextRunAt)
@@ -407,15 +409,17 @@ public struct ScheduledTaskPayload: Encodable, Sendable {
     public var cwd: String
     public var agent: String
     public var model: String?
+    public var effort: String? = nil
     public var schedule: ScheduledTaskSchedule
     public var enabled: Bool
-    enum CodingKeys: String, CodingKey { case name, prompt, cwd, agent, model, schedule, enabled }
+    enum CodingKeys: String, CodingKey { case name, prompt, cwd, agent, model, effort, schedule, enabled }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name); try c.encode(prompt, forKey: .prompt)
         try c.encode(cwd, forKey: .cwd); try c.encode(agent, forKey: .agent)
         // Explicit null clears a previously selected model when editing.
         try c.encode(model, forKey: .model)
+        try c.encode(effort, forKey: .effort)
         try c.encode(schedule, forKey: .schedule); try c.encode(enabled, forKey: .enabled)
     }
 }
@@ -461,6 +465,7 @@ public struct ScheduledTaskDraft: Sendable {
     public var cwd = ""
     public var agent = "claude"
     public var model = ""
+    public var effort: String?
     public var kind = "once"
     public var timezone = TimeZone.current.identifier
     public var date = Date().addingTimeInterval(3600)
@@ -482,7 +487,7 @@ public struct ScheduledTaskDraft: Sendable {
     public var enabled = true
     public init(task: ScheduledTaskRecord? = nil) {
         guard let task else { return }
-        name = task.name; prompt = task.prompt; cwd = task.cwd; agent = task.agent; model = task.model ?? ""
+        name = task.name; prompt = task.prompt; cwd = task.cwd; agent = task.agent; model = task.model ?? ""; effort = task.effort
         kind = task.schedule.kind; timezone = task.schedule.timezone; enabled = task.enabled
         if let at = task.schedule.at {
             let fractional = ISO8601DateFormatter()
@@ -524,10 +529,10 @@ public struct ScheduledTaskDraft: Sendable {
     }
     /// The A2 form's payload: these details with the schedule `ScheduleDraft` built.
     public func payload(schedule: ScheduledTaskSchedule) -> ScheduledTaskPayload {
-        .init(name: name, prompt: prompt, cwd: cwd, agent: agent, model: model.isEmpty ? nil : model, schedule: schedule, enabled: enabled)
+        .init(name: name, prompt: prompt, cwd: cwd, agent: agent, model: model.isEmpty ? nil : model, effort: effort, schedule: schedule, enabled: enabled)
     }
     public var payload: ScheduledTaskPayload {
-        .init(name: name, prompt: prompt, cwd: cwd, agent: agent, model: model.isEmpty ? nil : model,
+        .init(name: name, prompt: prompt, cwd: cwd, agent: agent, model: model.isEmpty ? nil : model, effort: effort,
               schedule: .init(kind: kind, timezone: timezone, at: ["once", "repeat"].contains(kind) ? ISO8601DateFormatter().string(from: date) : nil,
                               everyMinutes: kind == "repeat" ? repeatIntervalMinutes : (kind == "interval" ? Int(intervalMinutes) : nil),
                               occurrences: kind == "repeat" ? Int(repeatOccurrences) : nil, expression: kind == "cron" ? expression : nil), enabled: enabled)
@@ -581,6 +586,9 @@ public struct ScheduledTasksClient: Sendable {
             throw ScheduledTaskClientError(message: message)
         }
         return try JSONDecoder().decode(T.self, from: data)
+    }
+    public func models(refresh: Bool = true) async throws -> ModelCatalogResponse {
+        try await call(refresh ? "/api/models?refresh=1" : "/api/models")
     }
     public func list(chatId: String? = nil) async throws -> [ScheduledTaskRecord] {
         let tasks = try await call("/api/scheduled-tasks" + (chatId.map { "?chatId=\($0)" } ?? ""), as: ScheduledTaskList.self).tasks

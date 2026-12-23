@@ -60,3 +60,25 @@ test('scheduled activity retains prose and tools while hiding partial and comple
  rows[1].text='Approved.\n\n<lfg_job_result>{"notify":true,"stop":true}</lfg_job_result>';
  expect(publicJobTranscript(rows).map(m=>m.text)).toEqual(['Read: /tmp/status','Approved.']);
 });
+
+test('stream deltas are cheap: rendering waits for a read, and the result is complete',()=>{
+ const t=new ChatTranscript('turn');
+ t.accept({type:'stream_event',event:{type:'message_start',message:{id:'m1'}}});
+ t.accept({type:'stream_event',event:{type:'content_block_start',index:0,content_block:{type:'text',text:''}}});
+ const piece='0123456789abcdefghij';
+ const started=performance.now();
+ for(let n=0;n<30000;n++)t.accept({type:'stream_event',event:{type:'content_block_delta',index:0,delta:{type:'text_delta',text:piece}}});
+ t.accept({type:'stream_event',event:{type:'content_block_start',index:1,content_block:{type:'tool_use',id:'write-1',name:'Write',input:{}}}});
+ const input=JSON.stringify({file_path:'/tmp/a.txt',content:'x'.repeat(20000)});
+ for(let i=0;i<input.length;i+=20)t.accept({type:'stream_event',event:{type:'content_block_delta',index:1,delta:{type:'input_json_delta',partial_json:input.slice(i,i+20)}}});
+ // Before: every delta re-rendered the whole message and re-parsed the partial JSON
+ // (quadratic: 8,000 deltas took 99 ms, 30,000 take over a second). Now ~1 ms.
+ expect(performance.now()-started).toBeLessThan(150);
+ const rows=t.messages;
+ expect(rows.find(m=>m.kind==='text')!.text).toBe(piece.repeat(30000));
+ expect(rows.find(m=>m.kind==='tool_use')!.toolUseId).toBe('write-1');
+ // A new message renders the pending one first, so no delta is lost.
+ t.accept({type:'stream_event',event:{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'TAIL'}}});
+ t.accept({type:'stream_event',event:{type:'message_start',message:{id:'m2'}}});
+ expect(t.messages.find(m=>m.kind==='text')!.text.endsWith('TAIL')).toBe(true);
+});

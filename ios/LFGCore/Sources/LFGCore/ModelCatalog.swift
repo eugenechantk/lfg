@@ -108,16 +108,15 @@ public struct ModelCatalogResponse: Codable, Sendable, Equatable {
     /// hosts that predate the field, get the CLI's usual levels.
     public func efforts(for agent: AgentKind, model: String?) -> [String] {
         let byModel = agents[agent.rawValue]?.efforts ?? [:]
-        var levels: [String]?
-        if let model {
-            levels = byModel[model]
-            if levels == nil, agent == .claude, let family = SessionEffort.claudeFamily(of: model) {
-                let candidates = models(for: agent) + byModel.keys.sorted()
-                levels = candidates.first { $0.lowercased().contains(family) && byModel[$0] != nil }
-                    .flatMap { byModel[$0] }
-            }
+        let model = model.flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel(for: agent)
+        var levels = byModel[model]
+        if levels == nil, agent == .claude, let family = SessionEffort.claudeFamily(of: model) {
+            let candidates = models(for: agent) + byModel.keys.sorted()
+            levels = candidates.first { $0.lowercased().contains(family) && byModel[$0] != nil }
+                .flatMap { byModel[$0] }
         }
-        return (levels ?? SessionEffort.usualLevels(for: agent)).filter(SessionEffort.isKnown)
+        var seen = Set<String>()
+        return (levels ?? SessionEffort.usualLevels(for: agent)).filter { SessionEffort.isSafe($0) && seen.insert($0).inserted }
     }
 }
 
@@ -185,5 +184,30 @@ public struct AgentModelSelection: Equatable, Sendable {
             default: return false
             }
         }
+    }
+}
+
+/// Platform-neutral menu sections shared by creation and live session controls.
+public struct ModelMenuSection: Sendable {
+    public let agent: AgentKind
+    public let title: String
+    public let models: [String]
+
+    public static func sections(current: AgentKind, closed: Bool = false,
+        catalog: ModelCatalogResponse = .fallback, allowedAgents: [AgentKind]? = nil,
+        preservingModel: String? = nil, forCreation: Bool = false) -> [ModelMenuSection] {
+        let other: AgentKind = current == .claude ? .codex : .claude
+        var currentModels = [""] + catalog.models(for: current)
+        if let preservingModel, !preservingModel.isEmpty, !currentModels.contains(preservingModel) {
+            currentModels.append(preservingModel)
+        }
+        return [
+            ModelMenuSection(agent: current,
+                         title: forCreation ? current.displayName : (closed ? "Resume with model" : "Switch in place"),
+                         models: currentModels),
+            ModelMenuSection(agent: other,
+                         title: forCreation ? other.displayName : "Switch to \(other == .claude ? "Claude Code" : "Codex")",
+                         models: [""] + catalog.models(for: other)),
+        ].filter { allowedAgents?.contains($0.agent) ?? true }
     }
 }

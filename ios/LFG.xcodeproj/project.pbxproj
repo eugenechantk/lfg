@@ -18,6 +18,7 @@
 		0B5E6EC8D0198C245E872599 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847BA9F87A178565C0EEC901 /* SettingsView.swift */; };
 		11D0A935DB980CB4EBEF35AC /* HostCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5AB3889AD4A389149350563 /* HostCredentialStore.swift */; };
 		16B0F6A79CE890FBF2B0E5E2 /* LFGFleetAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45673EB7398FB35DF6615A6F /* LFGFleetAttributes.swift */; };
+		16C8FDA2AE181D8A9DBE1556 /* MacMarkdownTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BD332A7D1F1A83E2231905F /* MacMarkdownTranscript.swift */; };
 		17E5CC9417E33D6CADF1F707 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25CBF3AE8C40F2EE10BB4BD0 /* Theme.swift */; };
 		1C4DEA4B71CE025D7E79107E /* SelectableProse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C932111B6E38085D1F5EDE8 /* SelectableProse.swift */; };
 		205D0AB41E932103E44D0EB4 /* ScheduledTasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF04EDE90109D7814EB6B429 /* ScheduledTasksView.swift */; };
@@ -27,6 +28,7 @@
 		3A6756228448ECF3EAAE9752 /* SpaceControlFullScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EB8335FB74B13D9A6151933 /* SpaceControlFullScreen.swift */; };
 		3BA85758052E4AE0E2C16F71 /* ShareComposerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC29F6D1DBBCB8F45A9CACC3 /* ShareComposerModel.swift */; };
 		406EF855180AB2BA0E75D26A /* TerminalScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210FE0F59E5CE42AA932EF9E /* TerminalScreen.swift */; };
+		41680D6CBF73DB10170DEB27 /* ModelEffortMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = E45F74D8B9B3A2C1D4CF9440 /* ModelEffortMenu.swift */; };
 		42E8B1D8C9C3358AC285FE0F /* ShareComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F0CC3BA401AA062A5BCAFA3 /* ShareComposerView.swift */; };
 		491C72A38065C566FFA7CCFF /* ShareSheetFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3810D8CF7B851E6C88FFBD2 /* ShareSheetFixture.swift */; };
 		4F3650346C2C9E72705A2ACD /* FilePaneSizingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61A4024AE0887A965C96BF67 /* FilePaneSizingTests.swift */; };
@@ -190,6 +192,7 @@
 		64456294EFB354CCA9CEC038 /* SpaceControlOrientation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceControlOrientation.swift; sourceTree = "<group>"; };
 		6461434AE6C2B0858AC679ED /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		649DB6E8EC8E3C5852C813C8 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		6BD332A7D1F1A83E2231905F /* MacMarkdownTranscript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMarkdownTranscript.swift; sourceTree = "<group>"; };
 		6F1FA50AE2C3B72AC30BAABD /* LFGTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LFGTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6FE8624A330AAE0215211005 /* NewSessionTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSessionTheme.swift; sourceTree = "<group>"; };
 		700413D2AB6235CADFEDC13F /* PhoneSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSignInView.swift; sourceTree = "<group>"; };
@@ -238,6 +241,7 @@
 		DD529AE3829DE71237C105F4 /* SpaceLiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLiveView.swift; sourceTree = "<group>"; };
 		DD5ED2523205ABC71E4CAFB8 /* SessionSendFollowFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSendFollowFixture.swift; sourceTree = "<group>"; };
 		E3810D8CF7B851E6C88FFBD2 /* ShareSheetFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetFixture.swift; sourceTree = "<group>"; };
+		E45F74D8B9B3A2C1D4CF9440 /* ModelEffortMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelEffortMenu.swift; sourceTree = "<group>"; };
 		E4FDFAEC4C595AA92D818A8C /* NewSessionAtoms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSessionAtoms.swift; sourceTree = "<group>"; };
 		E73816164B94C119D0706DA8 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		EAECB64072CE4F5286C7591E /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityManager.swift; sourceTree = "<group>"; };
@@ -291,6 +295,7 @@
 		00B0D72905AFA77EDEAC412D /* shared */ = {
 			isa = PBXGroup;
 			children = (
+				E45F74D8B9B3A2C1D4CF9440 /* ModelEffortMenu.swift */,
 				CF04EDE90109D7814EB6B429 /* ScheduledTasksView.swift */,
 			);
 			name = shared;
@@ -392,6 +397,7 @@
 			children = (
 				3421CA421626DF4622A37A4E /* ChatJobsView.swift */,
 				8CF283C2BF795A3A0701D8E0 /* ChatSessionsView.swift */,
+				6BD332A7D1F1A83E2231905F /* MacMarkdownTranscript.swift */,
 				2ABE81C68879C59379627DFA /* MessageSpacesView.swift */,
 				2EB8335FB74B13D9A6151933 /* SpaceControlFullScreen.swift */,
 				64456294EFB354CCA9CEC038 /* SpaceControlOrientation.swift */,
@@ -672,9 +678,9 @@
 			targets = (
 				BB8191D802584F22B9CD53A0 /* LFG */,
 				71F32CB5327EA84C64012F1F /* LFGShare */,
-				F8EEC1F0B2E6EA4664A50404 /* LFGTests */,
-				8CB3177401304C0B70C06584 /* LFGUITests */,
 				2DEBFBAD6853B0C519FB25AC /* LFGWidgets */,
+				8CB3177401304C0B70C06584 /* LFGUITests */,
+				F8EEC1F0B2E6EA4664A50404 /* LFGTests */,
 			);
 		};
 /* End PBXProject section */
@@ -745,8 +751,10 @@
 				16B0F6A79CE890FBF2B0E5E2 /* LFGFleetAttributes.swift in Sources */,
 				A9769E2F571F58BFBE480AB0 /* LiveActivityManager.swift in Sources */,
 				CB98916E2422E0C76151160D /* LocalCommandOutputFixture.swift in Sources */,
+				16C8FDA2AE181D8A9DBE1556 /* MacMarkdownTranscript.swift in Sources */,
 				50F6EF746AAEB80DB6229E05 /* MessageComposer.swift in Sources */,
 				7647830D5848A6AE05D95F5F /* MessageSpacesView.swift in Sources */,
+				41680D6CBF73DB10170DEB27 /* ModelEffortMenu.swift in Sources */,
 				042B67FEFC81B19353989F4A /* NewSessionAtoms.swift in Sources */,
 				62E8EB3B75DC4806D6857766 /* NewSessionComposer.swift in Sources */,
 				C189723845E8FF48DC379B21 /* NewSessionPresentation.swift in Sources */,

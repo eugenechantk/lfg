@@ -4763,6 +4763,8 @@ export type PendingPrompt = {
   question: string;
   header?: string;
   multiSelect?: boolean;
+  // Position in a multi-question call ("2 of 3"); absent for a single question.
+  step?: { index: number; total: number };
   options: Array<{
     index: number; // 1-based — matches the digit you'd press in the TUI
     label: string;
@@ -4787,6 +4789,14 @@ export type PendingPrompt = {
 export async function pendingToolPrompt(
   path: string,
 ): Promise<PendingPrompt | null> {
+  return (await pendingToolQuestions(path))?.[0] ?? null;
+}
+
+// Every question of the pending AskUserQuestion call, in order. Claude shows
+// them one at a time; `questionOnScreen` picks the one the pane is on.
+export async function pendingToolQuestions(
+  path: string,
+): Promise<PendingPrompt[] | null> {
   // Tail only, and deliberately NOT scanBack: this walks *forward* pairing
   // tool_use ids with their tool_results, so it needs a contiguous window in
   // order rather than a newest-first scan. 128KB comfortably spans the last
@@ -4818,23 +4828,57 @@ export async function pendingToolPrompt(
   const input = [...open.values()].pop() as
     | { questions?: Array<Record<string, unknown>> }
     | undefined;
-  // AskUserQuestion can bundle several questions, surfaced one at a time; the
-  // first is the one on screen for an unanswered call.
-  const q = input?.questions?.[0];
-  const options = Array.isArray(q?.options) ? q.options : null;
-  if (!q || !options || !options.length) return null;
-  return {
-    source: "transcript",
-    question: typeof q.question === "string" ? q.question : "",
-    header: typeof q.header === "string" ? q.header : undefined,
-    multiSelect: !!q.multiSelect,
-    options: (options as Array<Record<string, unknown>>).map((o, i) => ({
-      index: i + 1,
-      label: typeof o?.label === "string" ? o.label : String(o ?? ""),
-      selected: false,
-      description: typeof o?.description === "string" ? o.description : undefined,
-    })),
-  };
+  // AskUserQuestion can bundle several questions, surfaced one at a time.
+  const raw = Array.isArray(input?.questions) ? input.questions : [];
+  const questions: PendingPrompt[] = [];
+  for (const q of raw) {
+    const options = Array.isArray(q?.options) ? q.options : null;
+    if (!q || !options || !options.length) return null; // a shape we don't know
+    questions.push({
+      source: "transcript",
+      question: typeof q.question === "string" ? q.question : "",
+      header: typeof q.header === "string" ? q.header : undefined,
+      multiSelect: !!q.multiSelect,
+      ...(raw.length > 1 ? { step: { index: questions.length + 1, total: raw.length } } : {}),
+      options: (options as Array<Record<string, unknown>>).map((o, i) => ({
+        index: i + 1,
+        label: typeof o?.label === "string" ? o.label : String(o ?? ""),
+        selected: false,
+        description: typeof o?.description === "string" ? o.description : undefined,
+      })),
+    });
+  }
+  return questions.length ? questions : null;
+}
+
+// Which question of a pending multi-question call the pane is showing. The
+// transcript holds all of them, but answering one moves Claude's selector to
+// the next, so "the first" was right only until the first answer: after it the
+// phone kept showing question 1 while a tap answered question 2.
+//
+// Match the pane's question text first, then its tab position. Returns null on
+// Claude's "Review your answers" step, which is not a question: the pane scrape
+// describes that screen. With no readable pane, the first question is the best
+// guess, as before.
+export function questionOnScreen(
+  questions: PendingPrompt[],
+  screen: { question?: string; step?: { index: number; total: number }; review?: boolean } | null,
+): PendingPrompt | null {
+  if (questions.length <= 1 || !screen) return questions[0] ?? null;
+  if (screen.review) return null;
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const shown = norm(screen.question ?? "");
+  if (shown) {
+    const exact = questions.find((q) => norm(q.question) === shown);
+    if (exact) return exact;
+    const partial = questions.find((q) => {
+      const n = norm(q.question);
+      return n && (n.startsWith(shown) || shown.startsWith(n));
+    });
+    if (partial) return partial;
+  }
+  const at = screen.step && screen.step.total === questions.length ? screen.step.index - 1 : -1;
+  return questions[at] ?? questions[0];
 }
 
 // The newest tool call in the transcript that has no result yet: while Claude

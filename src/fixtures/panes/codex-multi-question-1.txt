@@ -1,0 +1,16 @@
+› Test only. Call the request_user_input tool ONCE with exactly 3 questions in one call. Q1 id color, header "Color",
+  question "Which color should the button use for the main call to action on the landing page?", options Red/Blue with
+  one-line descriptions. Q2 id size, header "Size", question "How large should the button be?", options Small/Large. Q3
+  id shape, header "Shape", question "Which corner style?", options Round/Square. Do nothing else.
+
+• I’ll send the three questions together in one call.
+
+  Question 1/3 (3 unanswered)
+  Which color should the button use for the main call to action on the landing page?
+
+  › 1. Red                Red gives the button a bold, urgent feel.
+    2. Blue               Blue gives the button a calmer feel.
+    3. None of the above  Optionally, add details in notes (tab)
+
+  tab to add notes | enter to submit answer | ←/→ to navigate questions | esc to interrupt
+

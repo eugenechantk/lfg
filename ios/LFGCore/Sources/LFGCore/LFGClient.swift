@@ -451,7 +451,7 @@ public struct LFGClient: Sendable {
         try await get("api/dirs", as: DirsResponse.self)
     }
 
-    public func models(refresh: Bool = false) async throws -> ModelCatalogResponse {
+    public func models(refresh: Bool = true) async throws -> ModelCatalogResponse {
         try await get("api/models", query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [],
                       as: ModelCatalogResponse.self)
     }
@@ -667,10 +667,11 @@ public struct LFGClient: Sendable {
         request.httpMethod = "POST"
         request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any?] = [
+        var body: [String: Any?] = [
             "cwd": r.cwd, "prompt": r.prompt, "agent": r.agent, "model": r.model, "user": r.user,
             "timezone": r.purpose == .scheduledTask ? r.timezone : nil,
         ]
+        if let effort = r.effort { body["effort"] = effort }
         request.httpBody = try JSONSerialization.data(withJSONObject: body.mapValues { $0 ?? NSNull() })
         return authenticated(request)
     }

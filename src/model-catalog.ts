@@ -139,8 +139,21 @@ export function mergeWithBundledFallbacks(discovered: {
   };
 }
 
+/** Resolve aliases/defaults exactly as the shared native selectors do. */
+export function catalogEfforts(catalog: AgentModelCatalog, agent: "claude" | "codex", model?: string | null): string[] | undefined {
+  const effective = model || catalog.defaultModel;
+  const exact = catalog.efforts[effective];
+  if (exact) return exact;
+  if (agent === "claude") {
+    const family = ["opus", "sonnet", "haiku", "fable"].find(value => effective.toLowerCase().includes(value));
+    const match = family && catalog.models.find(value => value.toLowerCase().includes(family) && catalog.efforts[value] != null);
+    if (match) return catalog.efforts[match];
+  }
+  return undefined;
+}
+
 // Last successful discovery per agent, persisted so a failed discovery (a codex
-// app-server that misses its 5s deadline) serves the host's real list instead of
+// app-server that misses its deadline) serves the host's real list instead of
 // the compiled one. Clients save whatever this endpoint answers, so a single
 // fallback to the compiled gpt-5.6 list would otherwise spread to every phone.
 export type LastGoodModelCatalog = Partial<Record<"claude" | "codex", AgentModelCatalog>>;
@@ -274,8 +287,8 @@ async function readProtocolLine(
   throw new Error("Codex model discovery timed out");
 }
 
-async function discoverCodexModels(cwd?: string): Promise<AgentModelCatalog | null> {
-  const bin = codexBin();
+export async function discoverCodexModels(cwd?: string, options: { bin?: string; timeoutMs?: number } = {}): Promise<AgentModelCatalog | null> {
+  const bin = options.bin ?? codexBin();
   const version = await executableVersion(bin, /\b(\d+\.\d+\.\d+)\b/);
   let proc: ReturnType<typeof Bun.spawn> | null = null;
   try {
@@ -289,7 +302,7 @@ async function discoverCodexModels(cwd?: string): Promise<AgentModelCatalog | nu
     const input = proc.stdin;
     const reader = proc.stdout.getReader();
     const state = { buffer: "" };
-    const deadline = Date.now() + 5_000;
+    const deadline = Date.now() + (options.timeoutMs ?? 15_000);
     input.write(JSON.stringify({
       id: 1,
       method: "initialize",
@@ -301,18 +314,24 @@ async function discoverCodexModels(cwd?: string): Promise<AgentModelCatalog | nu
     const configuration = await readProtocolLine(reader, state,
       value => (value as { id?: unknown })?.id === 3, deadline) as { error?: unknown; result?: { config?: { model?: unknown } } };
     if (configuration.error || !configuration.result?.config) return null;
-    input.write(JSON.stringify({
-      id: 2,
-      method: "model/list",
-      params: { includeHidden: false, limit: 100 },
-    }) + "\n");
-    const response = await readProtocolLine(
-      reader,
-      state,
-      value => (value as { id?: unknown })?.id === 2,
-      deadline,
-    );
-    return parseCodexModelListOutput(JSON.stringify(response), version, configuration.result?.config?.model);
+    const data: unknown[] = [];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      input.write(JSON.stringify({ id: 2, method: "model/list",
+        params: { includeHidden: false, limit: 100, ...(cursor ? { cursor } : {}) },
+      }) + "\n");
+      const response = await readProtocolLine(reader, state,
+        value => (value as { id?: unknown })?.id === 2, deadline,
+      ) as { result?: { data?: unknown[]; nextCursor?: unknown } };
+      if (!Array.isArray(response.result?.data)) return null;
+      data.push(...response.result.data);
+      const next = response.result.nextCursor;
+      if (next != null && (typeof next !== "string" || !next || cursors.has(next))) return null;
+      cursor = typeof next === "string" ? next : undefined;
+      if (cursor) cursors.add(cursor);
+    } while (cursor);
+    return parseCodexModelListOutput(JSON.stringify({ id: 2, result: { data } }), version, configuration.result?.config?.model);
   } catch {
     return null;
   } finally {

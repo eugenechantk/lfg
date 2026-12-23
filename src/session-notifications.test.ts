@@ -202,3 +202,26 @@ test("CLI posts the shared contract to the real HTTP route and retries safely", 
     expect(f.events).toHaveLength(1); expect(f.sent).toHaveLength(2);
   } finally { server.stop(true); }
 });
+
+test("an alert goes to all devices concurrently, so 20 slow tokens take one send, not twenty", async () => {
+  const f = fixture();
+  let inFlight = 0, peak = 0;
+  const devices = Array.from({ length: 20 }, (_, i) => ({ token: `t${i}`, env: "production" as const }));
+  const service = new SessionNotifications(f.file, {
+    ...f.options,
+    devices: async () => devices,
+    send: async (device: any) => {
+      inFlight++; peak = Math.max(peak, inFlight);
+      await Bun.sleep(50);
+      inFlight--;
+      return { ok: device.token !== "t3", status: device.token === "t3" ? 410 : 200 };
+    },
+  });
+  const started = performance.now();
+  const r = await service.send(sid, { requestID: "fan-out", status: "completed", message: "Done." });
+  const elapsed = performance.now() - started;
+  expect(elapsed).toBeLessThan(400); // sequential would be >= 1000 ms
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(16);
+  expect(r.mobile).toEqual({ state: "partial", attempted: 20, accepted: 19, failed: 1 });
+});

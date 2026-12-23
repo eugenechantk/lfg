@@ -26,6 +26,50 @@ struct NeedsInputPanelModelTests {
         ], allowsTypedAnswer: true))
     }
 
+    @Test("one question of several says which: header, then its place in the call")
+    func multiQuestionStep() {
+        let claude = AgentPrompt(question: "How large should the button be?", options: options(["Small", "Large"]),
+                                 header: "Size", kind: "question", step: PromptStep(index: 2, total: 3))
+        #expect(NeedsInputPanelModel(prompt: claude, agent: "claude", cwd: nil, host: nil).label
+                == "Claude is asking · Size · 2 of 3")
+        // Codex's overlay names no header, only the position.
+        let codex = AgentPrompt(question: "Which corner style?", options: options(["Round", "Square"]),
+                                kind: "question", step: PromptStep(index: 3, total: 3))
+        #expect(NeedsInputPanelModel(prompt: codex, agent: "codex", cwd: nil, host: nil).label
+                == "Codex is asking · 3 of 3")
+        // A lone question, or a step that makes no sense, adds nothing.
+        for step in [PromptStep(index: 1, total: 1), PromptStep(index: 0, total: 0), PromptStep(index: 4, total: 3)] {
+            let p = AgentPrompt(question: "Q?", options: options(["A", "B"]), header: "Size", kind: "question", step: step)
+            #expect(NeedsInputPanelModel(prompt: p, agent: "claude", cwd: nil, host: nil).label == "Claude is asking · Size")
+        }
+    }
+
+    @Test("Claude's review step lists each answer under the title, Submit and Cancel as the choices")
+    func multiQuestionReview() throws {
+        let json = #"""
+        {"question":"Review your answers","detail":"Which color?\n→ Red\n\nHow large?\n→ Large",
+         "options":[{"index":1,"label":"Submit answers","selected":true},{"index":2,"label":"Cancel","selected":false}],
+         "kind":"question"}
+        """#
+        let prompt = try JSONDecoder().decode(AgentPrompt.self, from: Data(json.utf8))
+        let m = NeedsInputPanelModel(prompt: prompt, agent: "claude", cwd: nil, host: nil)
+        #expect(m.title == "Review your answers")
+        #expect(m.body == "Which color?\n→ Red\n\nHow large?\n→ Large")
+        // Nothing to type on this step: the host has no "Type something." to type into.
+        #expect(m.layout == .question(choices: [.init(index: 1, label: "Submit answers"), .init(index: 2, label: "Cancel")],
+                                      allowsTypedAnswer: false))
+    }
+
+    @Test("a step decodes from the server, and a malformed one does not break the prompt")
+    func stepDecoding() throws {
+        let ok = try JSONDecoder().decode(AgentPrompt.self, from: Data(#"{"question":"Q","options":[],"step":{"index":2,"total":3}}"#.utf8))
+        #expect(ok.step == PromptStep(index: 2, total: 3))
+        let odd = try JSONDecoder().decode(AgentPrompt.self, from: Data(#"{"question":"Q","options":[],"step":{"index":"x"}}"#.utf8))
+        #expect(odd.step == PromptStep(index: 0, total: 0))
+        let none = try JSONDecoder().decode(AgentPrompt.self, from: Data(#"{"question":"Q","options":[]}"#.utf8))
+        #expect(none.step == nil)
+    }
+
     @Test("an older server's prompt with no kind reads as a question; Codex names itself")
     func legacyQuestion() {
         let m = NeedsInputPanelModel(prompt: AgentPrompt(question: "Pick one", options: options(["A", "B"])),

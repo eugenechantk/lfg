@@ -3,6 +3,17 @@ import Testing
 @testable import LFGCore
 
 @Suite("Session effort") struct SessionEffortTests {
+    @Test func futureEffortsSurviveDecodingAndResolveTheCLIDefault() throws {
+        let json = #"{"agents":{"codex":{"defaultModel":"gpt-6.3-astra","models":["gpt-6.3-astra"],"efforts":{"gpt-6.3-astra":["high","persistent","future_mode","persistent","bad; effort","--flag"]}}}}"#
+        let catalog = try JSONDecoder().decode(ModelCatalogResponse.self, from: Data(json.utf8))
+        for model in ["gpt-6.3-astra", "", nil] as [String?] {
+            #expect(catalog.efforts(for: .codex, model: model) == ["high", "persistent", "future_mode"])
+        }
+        #expect(SessionEffort.displayName("persistent") == "Persistent")
+        var cache = ModelCatalogCache()
+        cache.record(catalog, for: "host", at: Date())
+        #expect(ModelCatalogCache.decode(cache.encoded()).catalogs["host"]?.efforts(for: .codex, model: nil) == ["high", "persistent", "future_mode"])
+    }
     // Shape served by GET /api/models on codex-cli 0.156 / Claude Code 2.1.280.
     private let catalog: ModelCatalogResponse = {
         let json = #"""

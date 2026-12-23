@@ -358,18 +358,51 @@ export function apnsBody(payload: ApnsPayload): string {
   });
 }
 
+/**
+ * Tokens that APNs accepted only on the OTHER environment than the one the
+ * device registered with, and where they answered.
+ *
+ * WHY. A device labels its token "sandbox" or "production" from its build
+ * configuration (`#if DEBUG`), but the token's real environment comes from the
+ * `aps-environment` entitlement it was signed with. A Release build signed with
+ * a development profile — a phone build installed from the Mac — registers a
+ * sandbox token as "production". The production gateway answers
+ * `BadDeviceToken`, the watcher treats that as a dead token and deletes it, and
+ * the phone gets nothing until its next cold launch re-registers, only for the
+ * first alert to delete it again (2026-11-14: Karma iPhone, days without an
+ * alert while every send to it "failed"). The token is fine; only the label is
+ * wrong. Remembered in memory only: after a restart the first send pays one
+ * extra request and relearns it.
+ */
+const answeredEnv = new Map<string, "sandbox" | "production">();
+
+/** Test hook. */
+export function _resetApnsAnsweredEnv(): void {
+  answeredEnv.clear();
+}
+
 export async function sendApns(
   device: { token: string; env: "sandbox" | "production" },
   payload: ApnsPayload,
   cfg: ApnsConfig,
   transport: ApnsTransport = realTransport,
 ): Promise<ApnsResult> {
-  return sendApnsRequest(
-    device,
-    { topic: cfg.topic, pushType: "alert", body: apnsBody(payload), ...(payload.notificationId ? {collapseId:payload.notificationId} : {}) },
-    cfg,
-    transport,
-  );
+  const request: ApnsWireRequest = {
+    topic: cfg.topic,
+    pushType: "alert",
+    body: apnsBody(payload),
+    ...(payload.notificationId ? { collapseId: payload.notificationId } : {}),
+  };
+  const env = answeredEnv.get(device.token) ?? device.env;
+  const first = await sendApnsRequest({ ...device, env }, request, cfg, transport);
+  if (first.reason !== "BadDeviceToken") return first;
+  // Same token, other gateway. Only when that one also refuses is the token
+  // really bad — return the original rejection so callers prune it.
+  const other = env === "production" ? "sandbox" : "production";
+  const second = await sendApnsRequest({ ...device, env: other }, request, cfg, transport);
+  if (!second.ok) return first;
+  answeredEnv.set(device.token, other);
+  return second;
 }
 
 export async function sendApnsRequest(

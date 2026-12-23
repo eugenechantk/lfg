@@ -114,8 +114,9 @@ struct ScheduledTasksView: View {
     @State private var path: [ScheduledTaskRoute] = []
     /// The task whose edit chat is starting (Mac), so its button can show progress.
     @State private var chatOpeningTaskID: String?
+    /// Start every section expanded, including recently closed tasks.
     /// Group ids: a status section's raw value, or "dir:<folder>" in directory mode.
-    @State private var collapsedGroups: Set<String> = [TaskListSection.closed.rawValue]
+    @State private var collapsedGroups: Set<String> = []
     /// nil shows every host.
     @State private var hostFilter: String?
     #if os(macOS)
@@ -256,6 +257,9 @@ struct ScheduledTasksView: View {
             NavigationSplitView(columnVisibility: sidebarVisibility) {
                 navigableTaskList
                     .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+                    #if os(iOS)
+                    .sidebarEdge(true)
+                    #endif
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 NavigationStack(path: sidebarDetailPath) {
@@ -396,48 +400,22 @@ struct ScheduledTasksView: View {
                 #endif
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
                 .toolbar {
-                    if showsListActions, sidebarVisibility != nil || pathBinding.wrappedValue.isEmpty {
+                    // The iPad sidebar's header comes from `SidebarTaskHeader`:
+                    // host status plus Search and More as one item.
+                    if showsListActions, sidebarVisibility == nil, pathBinding.wrappedValue.isEmpty {
                         connectionToolbar
                     }
                     #if os(macOS)
                     if showsListActions { desktopListActions }
                     #else
-                    if let onSearch {
+                    if let onSearch, sidebarVisibility == nil {
                         ToolbarItem(placement: scheduledTaskActionPlacement) {
-                            if sidebarVisibility != nil {
-                                // iPad sidebar: the Sessions header's glyphs, so the
-                                // header does not change when switching tabs.
-                                Button(action: onSearch) {
-                                    BoardGlyph(kind: .search, lineWidth: 2).frame(width: 21, height: 21)
-                                }
-                                .accessibilityLabel("Search tasks")
+                            Button("Search tasks", systemImage: "magnifyingglass", action: onSearch)
                                 .accessibilityIdentifier("tasks_search")
-                            } else {
-                                Button("Search tasks", systemImage: "magnifyingglass", action: onSearch)
-                                    .accessibilityIdentifier("tasks_search")
-                            }
                         }
                     }
-                    if showsListActions {
-                    ToolbarItem(placement: scheduledTaskActionPlacement) {
-                        Menu {
-                            hostFilterMenu
-                            ForEach(hosts) { host in
-                                Button("Set up manually on \(host.name)") { sheet = .manual(host) }
-                                    .accessibilityIdentifier("tasks_create_manual_\(host.id)")
-                            }
-                        } label: {
-                            if sidebarVisibility != nil {
-                                BoardGlyph(kind: .more).frame(width: 20, height: 20)
-                                    .foregroundStyle(.primary)
-                                    .accessibilityLabel("More task options")
-                            } else {
-                                Label("More task options", systemImage: "ellipsis")
-                            }
-                        }
-                        .tint(sidebarVisibility != nil ? Color(.label) : nil)
-                        .disabled(hosts.isEmpty).accessibilityIdentifier("tasks_more")
-                    }
+                    if showsListActions, sidebarVisibility == nil {
+                    ToolbarItem(placement: scheduledTaskActionPlacement) { taskMoreMenu }
                     }
                     if showsListActions, !usesBottomCreate {
                     ToolbarItem(placement: scheduledTaskActionPlacement) {
@@ -447,7 +425,35 @@ struct ScheduledTasksView: View {
                     }
                     #endif
                 }
+                #if os(iOS)
+                .modifier(SidebarTaskHeader(enabled: sidebarVisibility != nil, shown: showsListActions,
+                    onSearch: onSearch, header: { connectionHeader?(listWidth) }, options: { taskMoreMenu }))
+                #endif
     }
+
+    #if os(iOS)
+    private var taskMoreMenu: some View {
+        Menu {
+            hostFilterMenu
+            ForEach(hosts) { host in
+                Button("Set up manually on \(host.name)") { sheet = .manual(host) }
+                    .accessibilityIdentifier("tasks_create_manual_\(host.id)")
+            }
+        } label: {
+            if sidebarVisibility != nil {
+                // iPad sidebar: the Sessions header's glyphs, so the header
+                // does not change when switching tabs.
+                BoardGlyph(kind: .more).frame(width: 20, height: 20)
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("More task options")
+            } else {
+                Label("More task options", systemImage: "ellipsis")
+            }
+        }
+        .tint(sidebarVisibility != nil ? Color(.label) : nil)
+        .disabled(hosts.isEmpty).accessibilityIdentifier("tasks_more")
+    }
+    #endif
 
     /// Shows one host's tasks, or every host's. Only offered when there is more than one host.
     @ViewBuilder
@@ -756,7 +762,7 @@ struct ScheduledTasksView: View {
             }
         }
         #if os(iOS)
-        .listScrollChrome(footer: listFooter)
+        .listScrollChrome(footer: listFooter, inSidebar: sidebarVisibility != nil)
         #endif
     }
 
@@ -1569,6 +1575,10 @@ private struct ScheduledTaskEditor: View {
             // Folders and models come from the picked host.
             .task(id: hostID) { await loadChoices() }
             .onChange(of: hostID) { preview = nil }
+            .onChange(of: draft.model) { _, _ in
+                draft.effort = SessionEffort.reconciled(draft.effort,
+                    agent: AgentKind(rawValue: draft.agent) ?? .claude, model: draft.model, catalog: catalog)
+            }
             .sheet(item: $activePicker) { picker in
                 switch picker {
                 case .directory:
@@ -1922,10 +1932,10 @@ private struct ScheduledTaskEditor: View {
             await store.loadModelCatalog(for: host)
             catalog = store.modelCatalog(for: host)
         } else {
-            catalog = (try? await client.call("/api/models", as: ModelCatalogResponse.self)) ?? .fallback
+            catalog = (try? await client.models()) ?? .fallback
         }
         #else
-        catalog = (try? await client.call("/api/models", as: ModelCatalogResponse.self)) ?? .fallback
+        catalog = (try? await client.models()) ?? .fallback
         #endif
         let (loadedRepos, loadedDirs) = await (repos, dirs)
         var choices: [TaskDirectory] = []
@@ -1945,7 +1955,7 @@ private struct ScheduledTaskEditor: View {
     }
 }
 
-private struct TaskChatStart: Encodable { let prompt: String; let cwd: String; let agent: String; let model: String; let timezone: String }
+private struct TaskChatStart: Encodable { let prompt: String; let cwd: String; let agent: String; let model: String; let effort: String?; let timezone: String }
 private struct TaskChatCreated: Decodable, Sendable { let sessionId: String? }
 struct ScheduledTaskChat: View {
     let hosts: [ScheduledTaskHost]
@@ -1997,6 +2007,7 @@ private struct ScheduledTaskChatContent: View {
     let initialDirectory: String
     @State private var agent: AgentKind
     @State private var model: String
+    @State private var effort: String?
     @State private var catalog: ModelCatalogResponse = .fallback
     let openSession: (String, String) -> Void
     @State private var hostID: String
@@ -2057,14 +2068,17 @@ private struct ScheduledTaskChatContent: View {
                         Section("On this host") {
                             Picker("Host", selection: $hostID) { ForEach(hosts) { Text($0.name).tag($0.id) } }
                                 .disabled(draft.starting).accessibilityIdentifier("task_chat_host")
-                            Picker("Agent", selection: $agent) {
-                                ForEach(AgentKind.allCases) { Text($0.displayName).tag($0) }
-                            }.disabled(draft.starting).accessibilityIdentifier("creationAgentPicker")
-                            Picker("Model", selection: $model) {
-                                Text("Default").tag("")
-                                ForEach(catalog.models(for: agent), id: \.self) { Text($0).tag($0) }
-                                if !model.isEmpty, !catalog.models(for: agent).contains(model) { Text(model).tag(model) }
-                            }.disabled(draft.starting).accessibilityIdentifier("creationModelPicker")
+                            LabeledContent("Model") {
+                                ModelEffortMenu(sections: ModelMenuSection.sections(current: agent, catalog: catalog, forCreation: true),
+                                    selectedAgent: agent, selectedModel: model, efforts: catalog.efforts(for: agent, model: model),
+                                    selectedEffort: effort, includesDefaultEffort: true,
+                                    modelsDisabled: draft.starting, effortDisabled: draft.starting,
+                                    identifier: "creationModelPicker", onModel: { selection in
+                                        agent = selection.agent; model = selection.model; reconcileEffort()
+                                    }, onEffort: { effort = $0 }) {
+                                        Text(ModelChipLabel.text(model: model, effort: effort))
+                                    }
+                            }
                             if !repos.isEmpty {
                                 Menu("Choose a directory") { ForEach(repos) { repo in Button(repo.name ?? repo.cwd) { draft.cwd = repo.cwd } } }
                                     .accessibilityIdentifier("task_chat_directory_picker")
@@ -2089,9 +2103,11 @@ private struct ScheduledTaskChatContent: View {
         .task(id: client.host.id) {
             guard task == nil else { return }
             draft.cwd = ""
+            effort = nil
+            catalog = .fallback
             async let loadedRepos = try? client.call("/api/repos", as: TaskRepos.self)
             async let loadedDirs = try? client.call("/api/dirs", as: TaskDirectories.self)
-            async let loadedCatalog = try? client.call("/api/models", as: ModelCatalogResponse.self)
+            async let loadedCatalog = try? client.models()
             let (repoList, dirs, models) = await (loadedRepos, loadedDirs, loadedCatalog)
             guard !Task.isCancelled else { return }
             repos = repoList?.repos ?? []
@@ -2100,10 +2116,15 @@ private struct ScheduledTaskChatContent: View {
                     ? initialDirectory : (dirs?.inbox ?? "")
             }
             catalog = models ?? .fallback
+            model = AgentModelSelection(agent: agent, model: model).reconciled(with: catalog).model
+            reconcileEffort()
         }
-        .onChange(of: agent) { _, _ in
-            model = ""
-        }
+        .onChange(of: agent) { _, _ in reconcileEffort() }
+        .onChange(of: model) { _, _ in reconcileEffort() }
+    }
+
+    private func reconcileEffort() {
+        effort = SessionEffort.reconciled(effort, agent: agent, model: model, catalog: catalog)
     }
 
     private func start() {
@@ -2112,7 +2133,7 @@ private struct ScheduledTaskChatContent: View {
             do {
                 let result: TaskChatCreated = try await client.call(isTask ? context.endpoint : "/api/sessions/new",
                     body: JSONEncoder().encode(TaskChatStart(prompt: draft.prompt, cwd: task?.cwd ?? draft.cwd,
-                        agent: agent.rawValue, model: model, timezone: task?.schedule.timezone ?? TimeZone.current.identifier)))
+                        agent: agent.rawValue, model: model, effort: SessionEffort.reconciled(effort, agent: agent, model: model, catalog: catalog), timezone: task?.schedule.timezone ?? TimeZone.current.identifier)))
                 guard let id = result.sessionId else { throw ScheduledTaskClientError(message: "The conversation started without an ID. Check Sessions before starting again.") }
                 if isTask { UserDefaults.standard.set(id, forKey: savedChatKey) }; draft.sessionID = id
                 openSession(client.host.id, id)
@@ -2121,3 +2142,27 @@ private struct ScheduledTaskChatContent: View {
         }
     }
 }
+
+#if os(iOS)
+/// The task list's iPad sidebar header, as on Sessions and Message: Search
+/// and More as one item, so iPadOS cannot fold them into its overflow menu.
+private struct SidebarTaskHeader<Header: View, Options: View>: ViewModifier {
+    let enabled: Bool
+    let shown: Bool
+    let onSearch: (() -> Void)?
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let options: () -> Options
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .listHeaderChrome(inSidebar: true, shown: shown, title: "Search tasks",
+                                  searchLabel: "Search tasks", searchIdentifier: "tasks_search",
+                                  onSearch: onSearch, header: header, options: options)
+                .sidebarSurface(true)
+        } else {
+            content
+        }
+    }
+}
+#endif

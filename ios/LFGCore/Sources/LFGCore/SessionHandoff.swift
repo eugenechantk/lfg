@@ -1,34 +1,14 @@
 import Foundation
 
 public enum SessionHandoff {
-    public struct ModelSection: Sendable {
-        public let agent: AgentKind
-        public let title: String
-        public let models: [String]
-    }
+    public typealias ModelSection = ModelMenuSection
 
-    /// Sessions expose provider handoff by default. Callers with a restricted
-    /// provider can reuse the menu while keeping a saved custom model visible.
     public static func modelSections(
-        current: AgentKind,
-        closed: Bool = false,
-        catalog: ModelCatalogResponse = .fallback,
-        allowedAgents: [AgentKind]? = nil,
-        preservingModel: String? = nil
+        current: AgentKind, closed: Bool = false, catalog: ModelCatalogResponse = .fallback,
+        allowedAgents: [AgentKind]? = nil, preservingModel: String? = nil, forCreation: Bool = false
     ) -> [ModelSection] {
-        let other: AgentKind = current == .claude ? .codex : .claude
-        var currentModels = [""] + catalog.models(for: current)
-        if let preservingModel, !preservingModel.isEmpty, !currentModels.contains(preservingModel) {
-            currentModels.append(preservingModel)
-        }
-        return [
-            ModelSection(agent: current,
-                         title: closed ? "Resume with model" : "Switch in place",
-                         models: currentModels),
-            ModelSection(agent: other,
-                         title: "Switch to \(other == .claude ? "Claude Code" : "Codex")",
-                         models: [""] + catalog.models(for: other)),
-        ].filter { allowedAgents?.contains($0.agent) ?? true }
+        ModelMenuSection.sections(current: current, closed: closed, catalog: catalog,
+            allowedAgents: allowedAgents, preservingModel: preservingModel, forCreation: forCreation)
     }
 
     public enum ModelSwitchRoute: Equatable, Sendable { case inPlace, resume, handoff }

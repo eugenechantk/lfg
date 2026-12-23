@@ -98,6 +98,32 @@ public func apnsTokenHex(_ token: Data) -> String {
     token.map { String(format: "%02x", $0) }.joined()
 }
 
+/// The APNs environment ("sandbox" or "production") this build's tokens belong
+/// to, read from the `aps-environment` entitlement in its embedded provisioning
+/// profile rather than from the build configuration.
+///
+/// `#if DEBUG` guessed wrong for a Release build signed with a development
+/// profile (a phone build installed from the Mac): it registered a sandbox token
+/// as "production", the host's first alert came back BadDeviceToken, and the
+/// host deleted the token — no alerts until the next cold launch, which repeated
+/// the cycle (2026-11-14).
+///
+/// `profile` is the raw `embedded.mobileprovision` (a signed CMS envelope around
+/// an XML plist), nil when the bundle has none: App Store and TestFlight builds
+/// carry no profile and always use production. `fallback` covers a profile that
+/// cannot be read or has no push entitlement.
+public func apnsEnvironment(provisioningProfile profile: Data?, fallback: String) -> String {
+    guard let profile else { return "production" }
+    guard let start = profile.range(of: Data("<?xml".utf8)),
+          let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+          let plist = try? PropertyListSerialization.propertyList(
+              from: profile.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any],
+          let entitlements = plist["Entitlements"] as? [String: Any],
+          let aps = entitlements["aps-environment"] as? String
+    else { return fallback }
+    return aps == "production" ? "production" : "sandbox"
+}
+
 /// Lifecycle of this device's push registration. A small explicit state machine
 /// so the app's flow (and Settings UI) is driven by something unit-testable
 /// rather than scattered booleans.

@@ -32,6 +32,7 @@ async function fixture(agent: "claude" | "codex" = "codex") {
     sessions: (value: any[]) => { sessions = value; }, messages: (value: any[]) => { messages = value; },
     readError: (value: Error) => { readError = value; },
     report: (status: string, summary = "Only 12 of 45 minutes completed.", runId = run.id) => [{ role: "assistant", kind: "text", text: `Human report.\n<lfg_task_result>${JSON.stringify({ run_id: runId, status, summary })}</lfg_task_result>` }],
+    advance: (ms: number) => { now += ms; },
     settle: async () => { await runtime.tick(); now += 6000; await runtime.tick(); },
     result: async () => (await store.read()).runs.find(r => r.id === run.id)!,
   };
@@ -69,6 +70,71 @@ test("busy and waiting sessions stay active even with a success block", async ()
   expect((await f.result()).status).toBe("needs_input");
   f.sessions([{ sessionId: "session", busy: false }]); f.messages(f.report("incomplete")); await f.settle();
   expect((await f.result()).status).toBe("incomplete");
+});
+
+test("idle scheduled sessions wait for every background shell before evaluating any verdict", async () => {
+  for (const agent of ["claude", "codex"] as const) {
+    for (const [verdict, status] of [["completed", "succeeded"], ["incomplete", "incomplete"], ["error", "failed"], [null, "incomplete"]] as const) {
+      const f = await fixture(agent);
+      f.messages(verdict ? f.report(verdict) : [{ role: "assistant", kind: "text", text: "Waiting for shell output." }]);
+      f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 2 }]);
+      await f.runtime.tick(); f.advance(120_000); await f.runtime.tick();
+      f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 1 }]);
+      await f.settle();
+      expect(await f.result()).toMatchObject({ status: "running" });
+      expect((await f.result()).finishedAt).toBeUndefined();
+      const list = await (await f.route(new Request("http://test/api/scheduled-tasks")))!.json() as any;
+      expect(list.tasks[0].currentRun.status).toBe("running");
+      expect(list.tasks[0].consecutiveFailures).toBe(0);
+      expect(list.tasks[0].retryAt).toBeUndefined();
+      expect((await f.store.read()).runs).toHaveLength(1);
+      f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 0 }]);
+      await f.settle();
+      expect((await f.result()).status).toBe(status);
+    }
+  }
+});
+
+test("background work resets the idle timer and the eventual latest verdict wins", async () => {
+  const f = await fixture();
+  f.messages([{ role: "assistant", kind: "text", text: "Waiting for the shell." }]);
+  await f.runtime.tick();
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 1 }]);
+  f.advance(120_000); await f.runtime.tick();
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 0 }]);
+  await f.runtime.tick();
+  expect((await f.result()).status).toBe("running");
+  f.advance(4000); f.messages(f.report("completed", "Shell output verified."));
+  await f.runtime.tick();
+  expect((await f.result()).status).toBe("running");
+  f.advance(6000); await f.runtime.tick();
+  expect(await f.result()).toMatchObject({ status: "succeeded", outcome: { summary: "Shell output verified." } });
+});
+
+test("an empty transcript stays active until shells finish and the missing-verdict grace expires", async () => {
+  const f = await fixture();
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 1 }]);
+  await f.runtime.tick(); f.advance(120_000); await f.runtime.tick();
+  expect((await f.result()).status).toBe("running");
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 0 }]);
+  await f.runtime.tick(); f.advance(59_000); await f.runtime.tick();
+  expect((await f.result()).status).toBe("running");
+  f.advance(1000); await f.runtime.tick();
+  expect((await f.result()).status).toBe("incomplete");
+});
+
+test("questions remain visible and failures wait while background shells run", async () => {
+  const f = await fixture();
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 1, prompt: { question: "Continue?" } }]);
+  await f.settle();
+  expect((await f.result()).status).toBe("needs_input");
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 1, status: "blocked", statusDetail: "Credits exhausted" }]);
+  await f.settle();
+  expect((await f.result()).status).toBe("running");
+  expect((await f.result()).needsInputAt).toBeUndefined();
+  f.sessions([{ sessionId: "session", busy: false, runningBackgroundProcessCount: 0, status: "blocked", statusDetail: "Credits exhausted" }]);
+  await f.runtime.tick();
+  expect(await f.result()).toMatchObject({ status: "failed", error: "Credits exhausted" });
 });
 
 test("a closed process is graded from its final transcript", async () => {

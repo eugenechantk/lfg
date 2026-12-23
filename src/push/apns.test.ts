@@ -7,6 +7,7 @@ import {
   sendApns,
   sendWithTransientRetry,
   _resetApnsJwtCache,
+  _resetApnsAnsweredEnv,
   type ApnsConfig,
   type ApnsResult,
   type ApnsTransport,
@@ -91,6 +92,53 @@ describe("sendApns", () => {
       async (a) => ((host = a.host), { ok: true, status: 200 }),
     );
     expect(host).toBe("api.push.apple.com");
+  });
+
+  // A Release build signed with a development profile registers its sandbox
+  // token as "production". Production says BadDeviceToken; the token is fine.
+  test("a BadDeviceToken retries on the other environment and remembers it", async () => {
+    _resetApnsAnsweredEnv();
+    const hosts: string[] = [];
+    const transport: ApnsTransport = async (a) => {
+      hosts.push(a.host);
+      return a.host === "api.development.push.apple.com"
+        ? { ok: true, status: 200 }
+        : { ok: false, status: 400, reason: "BadDeviceToken" };
+    };
+    const device = { token: "mislabelled", env: "production" as const };
+    const payload = { title: "T", body: "B", sid: "s", kind: "finished" as const };
+    expect(await sendApns(device, payload, cfg, transport)).toMatchObject({ ok: true, status: 200 });
+    expect(hosts).toEqual(["api.push.apple.com", "api.development.push.apple.com"]);
+    // Learned: the next send goes straight to the sandbox.
+    hosts.length = 0;
+    expect((await sendApns(device, payload, cfg, transport)).ok).toBe(true);
+    expect(hosts).toEqual(["api.development.push.apple.com"]);
+  });
+
+  test("a token both environments refuse keeps the original rejection, so it is pruned", async () => {
+    _resetApnsAnsweredEnv();
+    const hosts: string[] = [];
+    const result = await sendApns(
+      { token: "dead", env: "production" },
+      { title: "T", body: "B", sid: "s", kind: "finished" },
+      cfg,
+      async (a) => (hosts.push(a.host), { ok: false, status: 400, reason: "BadDeviceToken" }),
+    );
+    expect(result).toMatchObject({ ok: false, status: 400, reason: "BadDeviceToken" });
+    expect(hosts).toEqual(["api.push.apple.com", "api.development.push.apple.com"]);
+  });
+
+  test("other rejections are not retried on the other environment", async () => {
+    _resetApnsAnsweredEnv();
+    const hosts: string[] = [];
+    const result = await sendApns(
+      { token: "gone", env: "production" },
+      { title: "T", body: "B", sid: "s", kind: "finished" },
+      cfg,
+      async (a) => (hosts.push(a.host), { ok: false, status: 410, reason: "Unregistered" }),
+    );
+    expect(result.status).toBe(410);
+    expect(hosts).toEqual(["api.push.apple.com"]);
   });
 
   test("apnsBody carries thread-id + routing fields", () => {
